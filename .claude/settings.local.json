@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node -e ':*)",
+      "Bash(npx vite:*)",
+      "Bash(ls *.html)",
+      "Bash(rm \"d:\\\\03.Dev\\\\01.Project\\\\07.Zalo Mini App\\\\Vehicle Management\\\\vehicle-management\\\\src\\\\index.html\")",
+      "Bash(npx -y acorn --ecma2020 --module --jsx src/pages/dispatcher/TripForm.jsx)",
+      "Bash(node -e \"try { require\\('@babel/parser'\\).parse\\(require\\('fs'\\).readFileSync\\('src/pages/dispatcher/TripForm.jsx','utf8'\\), {sourceType:'module', plugins:['jsx']}\\); console.log\\('OK'\\); } catch\\(e\\) { console.log\\('ERROR:', e.message.split\\('\\\\n'\\)[0]\\); }\")",
+      "Bash(node -e 'try { require\\('\\\\''@babel/parser'\\\\''\\).parse\\(require\\('\\\\''fs'\\\\''\\).readFileSync\\('\\\\''__TRACKED_VAR__'\\\\'','\\\\''utf8'\\\\''\\), {sourceType:'\\\\''module'\\\\'', plugins:['\\\\''jsx'\\\\'']}\\); console.log\\('\\\\''OK'\\\\''\\); } catch\\(e\\) { console.log\\('\\\\''ERROR:'\\\\'', e.message.split\\('\\\\''\\\\n'\\\\''\\)[0]\\); }')",
+      "Bash(grep -r --include=\"*.jsx\" --include=\"*.js\" -o \"#[0-9a-fA-F]\\\\{3,6\\\\}\\\\|rgba?\\([^\\)]*\\)\" src/)",
+      "Bash(grep -r --include=\"*.scss\" --include=\"*.css\" -o \"#[0-9a-fA-F]\\\\{3,6\\\\}\" src/)",
+      "Bash(npm list:*)",
+      "Read(//tmp/**)",
+      "Bash(node -e \"const m = require\\('zmp-ui'\\); console.log\\('Sheet:', typeof m.Sheet\\); console.log\\('Sheet.Header:', m.Sheet && typeof m.Sheet.Header\\); console.log\\('Sheet.Content:', m.Sheet && typeof m.Sheet.Content\\);\")",
+      "Bash(npx tsc:*)",
+      "Bash(npm run:*)",
+      "Bash(npx zmp:*)",
+      "Read(//c/Users/son.nt/.claude/projects/d--03-Dev-01-Project-07-Zalo-Mini-App-Vehicle-Management-vehicle-management/10178e54-c4c1-4653-9711-8e53ad513f8c/subagents/**)"
+    ]
+  }
+}

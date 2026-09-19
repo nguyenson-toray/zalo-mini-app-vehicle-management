@@ -1,0 +1,23 @@
+{
+  "app": {
+    "title": "Quản lý xe",
+    "headerTitle": "Quản lý xe",
+    "leftButton": "none",
+    "actionBarHidden": true,
+    "description": "Hệ thống quản lý xe - TIQN",
+    "textColor": {
+      "light": "black",
+      "dark": "white"
+    },
+    "statusBar": "transparent",
+    "hideIOSSafeAreaBottom": true,
+    "hideAndroidBottomNavigationBar": false
+  },
+  "navigation": {
+    "showHeader": false,
+    "showBottomBar": false
+  },
+  "listCSS": [],
+  "listSyncJS": [],
+  "listAsyncJS": []
+}

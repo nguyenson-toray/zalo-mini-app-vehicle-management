@@ -1,0 +1,185 @@
+/* ── Force light mode — override device dark mode ──────── */
+/* Chỉ dùng color-scheme trên :root và html/body.
+   KHÔNG dùng [class*="zaui-"] vì selector quá rộng, gây side effect
+   trong Zalo WebView (ảnh, layout, v.v.) */
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  color-scheme: light;
+  background-color: #F4F5F6;
+  color: #141415;
+}
+
+/* Page background — override dark mode của zmp-ui */
+.zaui-page,
+.zaui-page-content {
+  background-color: #F4F5F6 !important;
+  color: #141415 !important;
+}
+
+/* List & card surfaces */
+.zaui-list,
+.zaui-list-item {
+  background-color: #ffffff !important;
+  color: #141415 !important;
+}
+
+/* CSS Variables — Zalo design tokens */
+:root {
+  --primary-color: #006AF5;
+  /* Zalo primary blue */
+  --success-color: #00C853;
+  /* Zalo success green */
+  --warning-color: #FFA000;
+  /* Zalo warning amber */
+  --danger-color: #FF3B30;
+  /* Zalo error red */
+  --text-primary: #141415;
+  /* Zalo text primary */
+  --text-secondary: #767A7F;
+  /* Zalo text secondary */
+  --gray-bg: #F4F5F6;
+  /* Zalo background */
+  --border-radius: 12px;
+  /* Zalo card radius */
+  --spacing: 16px;
+  /* Zalo screen margin */
+}
+
+/* Global Styles */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Page Layout */
+.page {
+  background-color: var(--gray-bg);
+  /* #F4F5F6 */
+  min-height: 100vh;
+  padding-bottom: 16px;
+}
+
+/* Section Styles */
+/* Removed unused section styles */
+
+/* Card Container */
+.card-container {
+  background: white;
+  border-radius: var(--border-radius);
+  padding: var(--spacing);
+  margin-bottom: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.card-container:active {
+  transform: scale(0.98);
+}
+
+/* Statistics Grid */
+/* Removed unused stats grid */
+
+/* List Items */
+.zaui-list-item {
+  cursor: pointer;
+}
+
+/* Form Styles */
+input,
+textarea,
+select {
+  font-size: 16px !important;
+}
+
+/* Button Overrides */
+button {
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+button:active {
+  opacity: 0.8;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+  .card-container {
+    padding: 12px;
+  }
+}
+
+/* Utility Classes */
+/* Removed unused utilities */
+
+/* Animation */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Dark mode disabled — app luôn dùng light theme */
+
+/* ── BottomNavigation light mode ──────────────────────────── */
+/* Removed bottom navigation */
+
+/* ── Header date input — transparent, no border, orange text ── */
+.header-date-input .zaui-input-wrap,
+.header-date-input .zaui-input {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #FFA000 !important;
+  font-size: 13px !important;
+  padding: 4px 0 !important;
+  min-height: auto !important;
+  height: auto !important;
+}
+.header-date-input .zaui-input input[type="date"] {
+  color: #FFA000 !important;
+  font-size: 13px !important;
+}
+.header-date-input .zaui-input input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(60%) sepia(80%) saturate(500%) hue-rotate(10deg) brightness(100%);
+}
+
+/* ── Sheet / ActionSheet light mode ─────────────────────────── */
+.zaui-sheet,
+.zaui-sheet-header,
+.zaui-sheet-content {
+  background-color: #ffffff !important;
+  color: #141415 !important;
+}
+
+/* ── List light mode ─────────────────────────────────────────── */
+.zaui-list-item-content-title {
+  color: #141415 !important;
+  font-size: 14px !important;
+}
+
+.zaui-list-item-content-subtitle {
+  color: #767A7F !important;
+  font-size: 12px !important;
+}

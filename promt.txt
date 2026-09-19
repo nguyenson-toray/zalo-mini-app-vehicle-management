@@ -1,0 +1,497 @@
+Zalo Mini App : D:\03.Dev\01.Project\07.Zalo Mini App\Vehicle Management\vehicle-management
+để quản lý xe đưa đón trong công ty với 3 xe. App có 2 vai trò: Quản lý và Tài xế.
+
+## TECH STACK
+- Framework: Zalo Mini App (React JSX)
+- UI Library: ZMP UI (zmp-ui)
+- Language: JavaScript (ES6+)
+- Styling: CSS + Inline styles
+- API: RESTful API (sẽ tích hợp SharePoint sau)
+- State Management: React Hooks (useState, useEffect)
+
+## PROJECT STRUCTURE
+Tạo cấu trúc thư mục như sau:
+```
+fleet-management-app/
+├── src/
+│   ├── components/
+│   │   ├── TripCard.jsx
+│   │   ├── StatusBadge.jsx
+│   │   ├── VehicleSelect.jsx
+│   │   └── LoadingSpinner.jsx
+│   │
+│   ├── pages/
+│   │   ├── index.jsx                    # Home - Role selector
+│   │   ├── manager/
+│   │   │   ├── ManagerDashboard.jsx
+│   │   │   ├── CreateTrip.jsx
+│   │   │   └── TripDetail.jsx
+│   │   └── driver/
+│   │       ├── DriverDashboard.jsx
+│   │       ├── TripDetail.jsx
+│   │       ├── Checkin.jsx
+│   │       └── Checkout.jsx
+│   │
+│   ├── services/
+│   │   ├── api.js
+│   │   └── tripService.js
+│   │
+│   ├── constants/
+│   │   └── vehicles.js
+│   │
+│   ├── utils/
+│   │   ├── dateUtils.js
+│   │   └── formatUtils.js
+│   │
+│   ├── app.jsx
+│   ├── app.css
+│   └── app-config.json
+│
+└── package.json
+```
+
+## REQUIREMENTS
+
+### 1. VEHICLES & DRIVERS (Constants)
+```javascript
+// src/constants/vehicles.js
+export const VEHICLES = [
+  { id: 1, name: 'Xe 1 - 51A-123.45', plate: '51A-123.45' },
+  { id: 2, name: 'Xe 2 - 51A-678.90', plate: '51A-678.90' },
+  { id: 3, name: 'Xe 3 - 51A-111.22', plate: '51A-111.22' }
+];
+
+export const DRIVERS = [
+  { id: 1, name: 'Anh Tài xế 1', phone: '0911111111' },
+  { id: 2, name: 'Anh Tài xế 2', phone: '0922222222' },
+  { id: 3, name: 'Anh Tài xế 3', phone: '0933333333' }
+];
+
+export const TRIP_STATUS = {
+  PENDING: 'pending',
+  ACCEPTED: 'accepted',
+  REJECTED: 'rejected',
+  IN_PROGRESS: 'in_progress',
+  COMPLETED: 'completed'
+};
+
+export const STATUS_CONFIG = {
+  pending: { text: 'Chờ xác nhận', color: '#FFA500', emoji: '⏳' },
+  accepted: { text: 'Đã xác nhận', color: '#0068FF', emoji: '✅' },
+  rejected: { text: 'Đã từ chối', color: '#FF0000', emoji: '❌' },
+  in_progress: { text: 'Đang chạy', color: '#00C851', emoji: '🚗' },
+  completed: { text: 'Hoàn thành', color: '#666666', emoji: '🏁' }
+};
+```
+
+### 2. PAGES TO CREATE
+
+#### A. Home Page (src/pages/index.jsx)
+- Header: "QUẢN LÝ XE ĐƯA ĐÓN"
+- 2 buttons: "👔 QUẢN LÝ" và "🚗 TÀI XẾ"
+- Navigate to /manager hoặc /driver
+- Styling: Centered, gradient background
+
+#### B. Manager Dashboard (src/pages/manager/ManagerDashboard.jsx)
+Features:
+- Header with title "Dashboard Quản lý"
+- Button "🚗 Tạo yêu cầu xe" (navigate to /manager/create-trip)
+- Statistics cards showing:
+  - Tổng chuyến hôm nay
+  - Đang chạy
+  - Hoàn thành
+- List of today's trips using TripCard component
+- Pull to refresh functionality
+
+#### C. Create Trip Form (src/pages/manager/CreateTrip.jsx)
+Form fields:
+1. Select xe (dropdown from VEHICLES)
+2. Select tài xế (dropdown from DRIVERS)
+3. Date picker (ngày)
+4. Time picker (giờ)
+5. Text input: Điểm đi
+6. Text input: Điểm đến
+7. Textarea: Ghi chú (optional)
+8. Button: "TẠO YÊU CẦU"
+
+Validation:
+- Tất cả fields bắt buộc trừ ghi chú
+- Show error messages dưới mỗi field nếu invalid
+- On submit: Call API và navigate back với success message
+
+#### D. Driver Dashboard (src/pages/driver/DriverDashboard.jsx)
+Features:
+- Header "Dashboard Tài xế"
+- Section "📋 CHUYẾN ĐI HÔM NAY"
+- List trips với status pending/accepted/in_progress
+- Mỗi trip card có action buttons:
+  - Pending: [✅ Nhận] [❌ Từ chối]
+  - Accepted: [✅ Check-in]
+  - In Progress: [🏁 Check-out]
+- Section "📊 LỊCH SỬ" (link to history page)
+
+#### E. Check-in Page (src/pages/driver/Checkin.jsx)
+- Show trip info (xe, giờ, tuyến đường)
+- Large number input for KM
+- Button "✅ XÁC NHẬN CHECK-IN"
+- On submit: Update trip status to in_progress
+
+#### F. Check-out Page (src/pages/driver/Checkout.jsx)
+- Show trip info
+- Input: KM kết thúc
+- Input: Nhiên liệu (lít)
+- Textarea: Ghi chú
+- Button "🏁 HOÀN THÀNH CHUYẾN"
+- On submit: Update trip status to completed
+
+### 3. REUSABLE COMPONENTS
+
+#### A. TripCard (src/components/TripCard.jsx)
+Props: { trip, onClick, showActions, onAccept, onReject, onCheckin, onCheckout }
+Display:
+- Vehicle name with emoji 🚗
+- Status badge (màu + text)
+- Time ⏰
+- Route: from → to
+- Driver name 👤
+- Conditional action buttons based on status
+
+#### B. StatusBadge (src/components/StatusBadge.jsx)
+Props: { status }
+- Display emoji + text from STATUS_CONFIG
+- Background color tương ứng status
+- Border radius, padding
+
+#### C. VehicleSelect (src/components/VehicleSelect.jsx)
+Props: { value, onChange, error }
+- Dropdown with VEHICLES options
+- Show error message if provided
+
+#### D. LoadingSpinner (src/components/LoadingSpinner.jsx)
+- Center spinner
+- Use ZMP UI Spinner component
+
+### 4. SERVICES
+
+#### A. API Service (src/services/api.js)
+```javascript
+// Mock API for now (sẽ thay bằng SharePoint API sau)
+const BASE_URL = 'https://api.example.com'; // Placeholder
+
+export const api = {
+  get: async (endpoint) => {
+    // Mock implementation
+    return mockData[endpoint] || [];
+  },
+  post: async (endpoint, data) => {
+    console.log('POST', endpoint, data);
+    return { success: true, data };
+  },
+  put: async (endpoint, data) => {
+    console.log('PUT', endpoint, data);
+    return { success: true, data };
+  }
+};
+```
+
+#### B. Trip Service (src/services/tripService.js)
+Functions:
+- `getTodayTrips()` - Get trips for today
+- `getDriverTrips(driverId)` - Get trips for specific driver
+- `createTrip(tripData)` - Create new trip
+- `updateTripStatus(tripId, status)` - Update trip status
+- `checkin(tripId, kmStart)` - Check-in trip
+- `checkout(tripId, kmEnd, fuel, notes)` - Check-out trip
+
+Use mock data for now with localStorage to persist data
+
+### 5. UTILITIES
+
+#### A. Date Utils (src/utils/dateUtils.js)
+```javascript
+export const formatDate = (date) => {
+  // Format to DD/MM/YYYY
+};
+
+export const formatTime = (date) => {
+  // Format to HH:MM
+};
+
+export const isToday = (date) => {
+  // Check if date is today
+};
+
+export const getCurrentDateTime = () => {
+  // Return current date time
+};
+```
+
+#### B. Format Utils (src/utils/formatUtils.js)
+```javascript
+export const formatNumber = (num) => {
+  // Format number with thousand separator
+};
+
+export const formatKM = (km) => {
+  // Format KM display
+};
+```
+
+### 6. STYLING REQUIREMENTS
+
+#### Global Styles (src/app.css)
+```css
+:root {
+  --primary-color: #0068FF;
+  --success-color: #00C851;
+  --warning-color: #FF8800;
+  --danger-color: #FF4444;
+  --gray-bg: #F5F5F5;
+  --border-radius: 12px;
+  --spacing: 16px;
+}
+
+.page {
+  background-color: var(--gray-bg);
+  min-height: 100vh;
+}
+
+.section-title {
+  font-weight: 600;
+  font-size: 18px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+}
+
+.card-container {
+  background: white;
+  border-radius: var(--border-radius);
+  padding: var(--spacing);
+  margin-bottom: 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.stat-card {
+  text-align: center;
+  padding: 16px 8px;
+}
+
+.stat-number {
+  font-size: 32px;
+  font-weight: bold;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+
+.stat-label {
+  font-size: 12px;
+  color: #666;
+}
+```
+
+Design principles:
+- Clean, minimal, professional
+- Use Zalo brand colors (blue primary)
+- Adequate spacing and padding
+- Card-based layout
+- Clear visual hierarchy
+- Mobile-first responsive
+
+### 7. ROUTING (src/app.jsx)
+Setup routes:
+```javascript
+import { Route } from 'zmp-ui';
+
+Routes:
+- / → HomePage
+- /manager → ManagerDashboard
+- /manager/create-trip → CreateTrip
+- /manager/trip/:id → TripDetail
+- /driver → DriverDashboard
+- /driver/trip/:id → TripDetail
+- /driver/checkin/:id → Checkin
+- /driver/checkout/:id → Checkout
+```
+
+### 8. MOCK DATA
+Create mock data structure in localStorage:
+```javascript
+{
+  trips: [
+    {
+      id: 1,
+      vehicleId: 1,
+      driverId: 1,
+      date: '2025-10-25',
+      time: '07:00',
+      from: 'Văn phòng công ty',
+      to: 'Sân bay Đà Nẵng',
+      notes: 'Đón khách VIP',
+      status: 'pending',
+      createdAt: '2025-10-24T10:00:00',
+      checkinTime: null,
+      checkoutTime: null,
+      kmStart: null,
+      kmEnd: null,
+      fuel: null
+    }
+  ]
+}
+```
+
+### 9. APP CONFIG (src/app-config.json)
+```json
+{
+  "app": {
+    "title": "Quản lý xe đưa đón",
+    "icon": "path/to/icon.png",
+    "description": "Hệ thống quản lý xe công ty"
+  },
+  "navigation": {
+    "showHeader": true,
+    "showBottomBar": false
+  }
+}
+```
+
+## IMPLEMENTATION INSTRUCTIONS
+
+1. **Start with project structure**: Create all folders and empty files first
+
+2. **Create constants**: Implement vehicles.js with all constants
+
+3. **Create utilities**: Implement dateUtils.js and formatUtils.js
+
+4. **Create services**: Implement api.js and tripService.js with mock data
+
+5. **Create components**: 
+   - Start with simple ones: StatusBadge, LoadingSpinner
+   - Then TripCard, VehicleSelect
+
+6. **Create pages in order**:
+   - HomePage (simplest)
+   - ManagerDashboard
+   - CreateTrip
+   - DriverDashboard
+   - Checkin
+   - Checkout
+
+7. **Setup routing**: Configure app.jsx with all routes
+
+8. **Add styling**: Apply CSS for consistent look
+
+9. **Test each page**: Ensure navigation and basic functionality works
+
+10. **Add mock data interactions**: Use localStorage for data persistence
+
+## CODE STYLE GUIDELINES
+
+- Use functional components with hooks
+- Use arrow functions for components
+- PropTypes for type checking (optional)
+- Meaningful variable names (camelCase)
+- Comments for complex logic
+- Keep components small and focused
+- Extract reusable logic into custom hooks if needed
+
+## ZALO MINI APP SPECIFIC
+
+Import from 'zmp-ui':
+```javascript
+import { 
+  Page, 
+  Header, 
+  Box, 
+  Button, 
+  Text, 
+  Input, 
+  Select, 
+  Card, 
+  List, 
+  Sheet,
+  DatePicker,
+  Spinner
+} from 'zmp-ui';
+```
+
+Use ZMP UI components wherever possible for consistency.
+
+## DELIVERABLES
+
+Please create:
+
+1. ✅ Complete project structure with all files
+2. ✅ All constants and utilities
+3. ✅ All services with mock implementation
+4. ✅ All reusable components
+5. ✅ All pages with full functionality
+6. ✅ Routing configuration
+7. ✅ CSS styling
+8. ✅ Mock data setup
+9. ✅ README.md with setup instructions
+
+## NOTES
+
+- Focus on functionality first, can refine styling later
+- Use mock data for now, API integration will come later
+- Make sure app is fully navigable and interactive
+- Use console.log for debugging
+- Add TODO comments where SharePoint API will be integrated later
+
+## PRIORITY
+
+High priority pages:
+1. HomePage
+2. ManagerDashboard
+3. CreateTrip
+4. DriverDashboard
+5. Checkin
+6. Checkout
+
+Medium priority:
+- TripDetail pages
+- History view
+
+Low priority:
+- Advanced filtering
+- Search functionality
+- Statistics charts
+
+---
+
+START IMPLEMENTATION NOW. Create all files with complete, working code.
+```
+
+---
+
+## 📋 HƯỚNG DẪN SỬ DỤNG PROMPT
+
+### **Bước 1: Copy prompt**
+- Copy toàn bộ nội dung từ dòng ` ```markdown` đến ` ``` ` cuối cùng
+
+### **Bước 2: Mở Claude Code**
+- VS Code → Cài extension "Claude" (nếu chưa có)
+- Hoặc mở chat với Claude Code
+
+### **Bước 3: Paste và chạy**
+```
+1. Paste prompt vào Claude Code
+2. Thêm câu: "Please implement this complete Zalo Mini App project"
+3. Enter
+4. Đợi Claude Code generate code
+```
+
+### **Bước 4: Review và test**
+```
+1. Claude Code sẽ tạo từng file
+2. Review code
+3. Chạy: npm install && npm start
+4. Test trong Zalo DevTools
