@@ -2,6 +2,7 @@ import { Box, Text, Button } from 'zmp-ui';
 import { useNavigate } from 'zmp-ui';
 import { COLORS } from '../constants/color';
 import StatusBadge from './StatusBadge';
+import ChatButton from './ChatButton';
 
 const TripCard = ({
   trip,
@@ -108,9 +109,9 @@ const TripCard = ({
         boxShadow: COLORS.SHADOW_ELEVATED,
         cursor: 'pointer',
         borderLeft: `4px solid ${trip.status === 'in_progress' ? COLORS.SUCCESS :
-            (trip.status === 'scheduled' || trip.status === 'confirmed') ? COLORS.PRIMARY :
-              trip.status === 'completed' ? COLORS.DISABLED :
-                trip.status === 'cancelled' ? COLORS.ERROR : COLORS.WARNING
+          (trip.status === 'scheduled' || trip.status === 'confirmed') ? COLORS.PRIMARY :
+            trip.status === 'completed' ? COLORS.DISABLED :
+              trip.status === 'cancelled' ? COLORS.ERROR : COLORS.WARNING
           }`,
       }}
     >
@@ -138,7 +139,16 @@ const TripCard = ({
             {' • 👤 '}{driver?.driverName || driver?.driver_name || driver?.name || trip.driverName || 'Tài xế ?'}
           </Text>
         </Box>
-        <StatusBadge status={trip.status} type="trip" size="sm" />
+        <Box style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <StatusBadge status={trip.status} type="trip" size="sm" />
+          {role === 'dispatcher' && trip.driverZaloIdByOa && (
+            <ChatButton
+              targetUserId={trip.driverZaloIdByOa}
+              variant="button"
+              message={`Đã xếp chuyến ${trip.departTime || ''} | ${trip.fromLocation || ''} → ${trip.toLocation || ''}`}
+            />
+          )}
+        </Box>
       </Box>
 
       {/* Route */}
@@ -154,19 +164,30 @@ const TripCard = ({
         </Box>
       </Box>
 
-      {/* Purpose + passengers row */}
-      <Box style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        {trip.purpose && (
-          <Text style={{ fontSize: '12px', color: COLORS.TEXT_MUTED, flex: 1 }}>
-            📝 {trip.purpose.length > 50 ? trip.purpose.slice(0, 50) + '...' : trip.purpose}
+      {/* Dispatcher note */}
+      {trip.dispatcherNote && (
+        <Box style={{ background: COLORS.BG_WARNING, borderRadius: '6px', padding: '4px 8px', marginBottom: '4px' }}>
+          <Text style={{ fontSize: '12px', color: COLORS.WARNING, fontWeight: 600 }}>
+            📌 {trip.dispatcherNote.length > 80 ? trip.dispatcherNote.slice(0, 80) + '...' : trip.dispatcherNote}
           </Text>
-        )}
-        {trip.passengers && trip.passengers.length > 0 && (
-          <Text style={{ fontSize: '12px', color: COLORS.PRIMARY, flexShrink: 0 }}>
-            🧑‍🤝‍🧑 {trip.passengers.length} HK
+        </Box>
+      )}
+
+      {/* Purpose */}
+      {trip.purpose && (
+        <Text style={{ fontSize: '12px', color: COLORS.TEXT_MUTED, marginBottom: trip.passengers?.length > 0 ? '4px' : 0 }}>
+          📝 {trip.purpose.length > 60 ? trip.purpose.slice(0, 60) + '...' : trip.purpose}
+        </Text>
+      )}
+
+      {/* Passengers / requester names */}
+      {trip.passengers && trip.passengers.length > 0 && (
+        <Box style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <Text style={{ fontSize: '12px', color: COLORS.PRIMARY, flex: 1 }}>
+            👤 {trip.passengers.map(p => p.passengerName || p.passenger_name).filter(Boolean).join(', ') || `${trip.passengers.length} HK`}
           </Text>
-        )}
-      </Box>
+        </Box>
+      )}
 
       {/* KM info if completed */}
       {trip.status === 'completed' && trip.kmStart != null && trip.kmEnd != null && (

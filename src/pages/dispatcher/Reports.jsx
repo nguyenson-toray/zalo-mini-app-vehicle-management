@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Box, Button, Input, Page, Select, Spinner, Text, useNavigate } from 'zmp-ui';
 const { Option } = Select;
-import { openDocument, downloadFile } from 'zmp-sdk/apis';
+import { openWebview } from 'zmp-sdk/apis';
 import AppHeader from '../../components/AppHeader';
 import { tripService, vehicleService } from '../../services/tripService';
 import { api } from '../../services/erpnextApi';
@@ -41,7 +41,6 @@ export default function Reports() {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [exportUrl, setExportUrl] = useState(null); // fallback khi openDocument không khả dụng
 
   useEffect(() => {
     loadVehicles();
@@ -73,47 +72,39 @@ export default function Reports() {
 
   const handleExport = async () => {
     setExporting(true);
-    setExportUrl(null);
     try {
       const res = await api.downloadTripReportExcel(
         filters.startDate,
         filters.endDate,
         filters.vehicle || undefined,
       );
-      if (!res.success || !res.data?.url) {
+      const excelUrl = res.data?.absolute_url || res.data?.url;
+      if (!res.success || !excelUrl) {
         alert(res.error || 'Không thể tạo file từ server');
         return;
       }
 
-      const fileUrl = res.data.url.startsWith('http')
-        ? res.data.url
-        : `${ERP_URL}${res.data.url}`;
-      const title = res.data.filename || 'Báo cáo xe';
+      const fileUrl = excelUrl.startsWith('http')
+        ? excelUrl
+        : `${ERP_URL}${excelUrl}`;
 
-      try {
-        // Trên Zalo phone thật: mở document viewer với nút Download
-        await openDocument({ url: fileUrl, title, download: true });
-      } catch {
-        // Thử dùng downloadFile nếu openDocument không hỗ trợ
-        try {
-          await downloadFile({ url: fileUrl });
-        } catch {
-          // Simulator hoặc browser: hiện URL để copy/mở thủ công
-          setExportUrl(fileUrl);
-        }
-      }
+      await openWebview({ url: fileUrl });
+      alert('✅ Đã tải file Excel, kiểm tra file trong mục Download của thiết bị');
     } catch (e) {
       console.error(e);
-      alert('Lỗi kết nối khi tạo file');
+      alert('Lỗi khi mở file');
     } finally {
       setExporting(false);
     }
   };
 
-  // KM by vehicle từ server summary
-  const kmByVehicle = summary?.kmByVehicle
-    ? Object.entries(summary.kmByVehicle).map(([name, km]) => ({ name, km }))
-    : [];
+  // Ưu tiên summary.vehicles (array, có biển số, sắp giảm dần theo km)
+  // Fallback về km_by_vehicle (object) nếu server cũ
+  const kmByVehicle = Array.isArray(summary?.vehicles)
+    ? summary.vehicles.map(v => ({ key: v.vehicleId || v.id, name: v.id, plate: v.licensePlate || '', km: v.km }))
+    : summary?.kmByVehicle
+      ? Object.entries(summary.kmByVehicle).map(([name, km]) => ({ key: name, name, plate: '', km }))
+      : [];
   const maxKm = Math.max(...kmByVehicle.map(v => v.km), 1);
 
   const completedCount = summary?.completed ?? trips.filter(t => t.status === 'completed').length;
@@ -147,11 +138,13 @@ export default function Reports() {
           <Box style={{ marginBottom: '12px' }}>
             <Text style={{ fontSize: '12px', color: COLORS.TEXT_MUTED, marginBottom: '4px' }}>Xe</Text>
             <Select
-              value={filters.vehicle}
-              onChange={(val) => setFilters(f => ({ ...f, vehicle: val || '' }))}
+              value={filters.vehicle || 'all'}
+              onChange={(val) => setFilters(f => ({ ...f, vehicle: val === 'all' ? '' : val }))}
               placeholder="Tất cả xe"
+              closeOnSelect
               style={{ width: '100%' }}
             >
+              <Option value="all" title="Tất cả xe">Tất cả xe</Option>
               {vehicleList.map(v => {
                 const name = v.vehicleName || v.name;
                 const id = v.id || v.name;
@@ -195,9 +188,9 @@ export default function Reports() {
           <Box style={{ background: 'white', borderRadius: '14px', padding: '14px', marginBottom: '12px', boxShadow: COLORS.SHADOW_CARD }}>
             <Text bold style={{ fontSize: '14px', color: COLORS.TEXT, marginBottom: '12px' }}>📊 KM theo xe</Text>
             {kmByVehicle.map(v => (
-              <Box key={v.name} style={{ marginBottom: '12px' }}>
+              <Box key={v.key} style={{ marginBottom: '12px' }}>
                 <Box style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <Text style={{ fontSize: '13px', color: COLORS.TEXT }}>{v.name}</Text>
+                  <Text style={{ fontSize: '13px', color: COLORS.TEXT }}>{v.name}{v.plate ? ` • ${v.plate}` : ''}</Text>
                   <Text bold style={{ fontSize: '13px', color: COLORS.PRIMARY }}>{v.km.toLocaleString('vi-VN')} km</Text>
                 </Box>
                 <Box style={{ background: COLORS.BG_MUTED, borderRadius: '6px', height: '10px', overflow: 'hidden' }}>
@@ -273,40 +266,6 @@ export default function Reports() {
           {exporting ? '⏳ Đang tạo file...' : '📥 Tải Excel (.xlsx)'}
         </Button>
 
-        {/* Fallback URL — hiện khi openDocument không khả dụng (simulator/browser) */}
-        {exportUrl && (
-          <Box style={{
-            background: COLORS.BG_PAGE, borderRadius: '10px', padding: '12px 14px',
-            border: `1.5px dashed ${COLORS.SUCCESS}`,
-          }}>
-            <Text style={{ fontSize: '12px', color: COLORS.TEXT_SECONDARY, marginBottom: '6px' }}>
-              📎 File đã tạo — copy link và mở trong trình duyệt:
-            </Text>
-            <Box style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-              <Text style={{
-                fontSize: '11px', color: COLORS.PRIMARY, wordBreak: 'break-all', flex: 1,
-                background: 'white', padding: '6px 8px', borderRadius: '6px',
-                border: `1px solid ${COLORS.BORDER}`,
-              }}>
-                {exportUrl}
-              </Text>
-              <Button
-                size="small"
-                onClick={() => {
-                  navigator.clipboard?.writeText(exportUrl)
-                    .then(() => alert('Đã copy link!'))
-                    .catch(() => alert('Copy thủ công: ' + exportUrl));
-                }}
-                style={{
-                  background: COLORS.PRIMARY, color: 'white', border: 'none',
-                  borderRadius: '8px', padding: '8px 10px', flexShrink: 0, fontSize: '12px',
-                }}
-              >
-                Copy
-              </Button>
-            </Box>
-          </Box>
-        )}
       </Box>
 
     </Page>

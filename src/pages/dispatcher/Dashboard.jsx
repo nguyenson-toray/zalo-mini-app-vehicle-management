@@ -1,19 +1,21 @@
 import { useState, useEffect, useRef } from 'react';
-import { Box, Button, Input, Modal, Page, Select, Spinner, Tabs, Text, useNavigate, useSnackbar } from 'zmp-ui';
-import { openDocument } from 'zmp-sdk/apis';
+import { Box, Button, Input, Modal, Page, Tabs, Text, useNavigate, useSnackbar } from 'zmp-ui';
 import { tripService, requestService, vehicleService } from '../../services/tripService';
 import { authService } from '../../services/authService';
+
 import { VEHICLE_STATUS_CONFIG, VEHICLES as VEHICLES_CONST } from '../../constants/vehicles';
 import { COLORS } from '../../constants/color';
 import TripCard from '../../components/TripCard';
 import RequestCard from '../../components/RequestCard';
 import AppHeader from '../../components/AppHeader';
-import NotificationBell from '../../components/NotificationBell';
-import { api } from '../../services/erpnextApi';
-import { ERP_URL } from '../../services/erpnextConfig';
+import ReportsTab from '../../components/ReportsTab';
+import { SkeletonList } from '../../components/Skeleton';
+import EmptyState from '../../components/EmptyState';
+import PullToRefresh from '../../components/PullToRefresh';
+import RegisterButton from '../../components/RegisterButton';
+import useZaloId from '../../hooks/useZaloId';
 
 const { Tab } = Tabs;
-const { Option } = Select;
 
 const VEHICLE_IMAGE_MAP = Object.fromEntries(VEHICLES_CONST.map(v => [v.name, v.image]));
 
@@ -29,15 +31,12 @@ const yesterdayFn = () => {
   d.setDate(d.getDate() - 1);
   return d.toISOString().split('T')[0];
 };
-const monthStart = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
-};
 
 export default function DispatcherDashboard() {
   const navigate = useNavigate();
   const { openSnackbar } = useSnackbar();
   const user = authService.getCurrentUser();
+  const zaloUserId = useZaloId();
   const todayStr = todayFn();
 
   // ---- Shared state ----
@@ -56,24 +55,11 @@ export default function DispatcherDashboard() {
   const [rejectModal, setRejectModal] = useState({ open: false, requestId: null });
   const [rejectReason, setRejectReason] = useState('');
 
-  // ---- Reports tab state ----
-  const [reportFilters, setReportFilters] = useState({
-    startDate: monthStart(),
-    endDate: todayStr,
-    vehicle: '',
-  });
-  const [reportVehicleList, setReportVehicleList] = useState([]);
-  const [reportTrips, setReportTrips] = useState([]);
-  const [reportSummary, setReportSummary] = useState(null);
-  const [reportLoading, setReportLoading] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [exportUrl, setExportUrl] = useState(null);
 
   // ---- Effects ----
   useEffect(() => {
     if (!user) { navigate('/'); return; }
     loadData(selectedDate);
-    loadReportVehicles();
     checkWarnings();
     timerRef.current = setInterval(() => loadData(selectedDate), 30000);
     return () => clearInterval(timerRef.current);
@@ -89,9 +75,11 @@ export default function DispatcherDashboard() {
         tripService.getAllTrips({ startDate: date, endDate: date }),
         requestService.getRequests('pending'),
       ]);
-      const { VEHICLES, DRIVERS } = await import('../../constants/vehicles');
+      const { VEHICLES } = await import('../../constants/vehicles');
       setAllVehicles(VEHICLES);
-      setDrivers(DRIVERS);
+      // Driver list từ server (get_drivers) — shape giữ nguyên
+      const driverList = await authService.getDriverList();
+      setDrivers(driverList);
       const vList = vehicleData.length > 0 ? vehicleData : VEHICLES;
       setVehicles(vList.slice(0, 3));
       setTodayTrips(trips.sort((a, b) => (a.departTime || '').localeCompare(b.departTime || '')));
@@ -164,83 +152,6 @@ export default function DispatcherDashboard() {
     { label: 'Hoàn thành', value: completedCount, color: COLORS.TEXT_SECONDARY, bg: COLORS.BG_PAGE, icon: '🏁' },
   ];
 
-  // ---- Reports ----
-  const loadReportVehicles = async () => {
-    const list = await vehicleService.getVehicles();
-    setReportVehicleList(list);
-  };
-
-  const loadReport = async () => {
-    setReportLoading(true);
-    try {
-      const { trips: rawTrips, summary: rawSummary } = await tripService.getTripReport(
-        reportFilters.startDate, reportFilters.endDate, reportFilters.vehicle || undefined,
-      );
-      setReportTrips(rawTrips.filter(t => {
-        const km = t.totalKm ?? (t.kmStart && t.kmEnd ? t.kmEnd - t.kmStart : 0);
-        return t.status === 'completed' && km > 0;
-      }));
-      setReportSummary(rawSummary);
-    } catch (e) { console.error(e); }
-    finally { setReportLoading(false); }
-  };
-
-  const handleExport = async () => {
-    setExporting(true);
-    setExportUrl(null);
-    try {
-      const res = await api.downloadTripReportExcel(
-        reportFilters.startDate, reportFilters.endDate, reportFilters.vehicle || undefined,
-      );
-      if (!res.success || !res.data?.url) { alert(res.error || 'Không thể tạo file từ server'); return; }
-      const fileUrl = res.data.url.startsWith('http') ? res.data.url : `${ERP_URL}${res.data.url}`;
-      try { await openDocument({ url: fileUrl, title: res.data.filename || 'Báo cáo xe', download: true }); }
-      catch { setExportUrl(fileUrl); }
-    } catch (e) { console.error(e); alert('Lỗi kết nối khi tạo file'); }
-    finally { setExporting(false); }
-  };
-
-  const handleExportCsv = async () => {
-    if (!reportTrips || reportTrips.length === 0) {
-      alert('Không có dữ liệu để xuất');
-      return;
-    }
-
-    setExporting(true);
-    try {
-      const XLSX = await import('xlsx');
-      const rows = reportTrips.map((trip) => {
-        const totalTripKm = trip.totalKm ?? (trip.kmStart && trip.kmEnd ? trip.kmEnd - trip.kmStart : 0);
-        return {
-          'Ngày': fmtDate(trip.date || trip.tripDate),
-          'Xe': trip.vehicleName || trip.vehicle || '—',
-          'Tài xế': trip.driverName || trip.driver || '—',
-          'KM đầu': trip.kmStart ?? '',
-          'KM cuối': trip.kmEnd ?? '',
-          'Tổng KM': totalTripKm ?? '',
-        };
-      });
-
-      const wb = XLSX.utils.book_new();
-      const ws = XLSX.utils.json_to_sheet(rows);
-      XLSX.utils.book_append_sheet(wb, ws, 'Trips');
-      XLSX.writeFile(wb, `bao-cao-chuyen-xe-${todayFn()}.xlsx`);
-    } catch (e) {
-      console.error('handleExportCsv error:', e);
-      alert('Lỗi khi xuất file Excel');
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  const kmByVehicle = reportSummary?.kmByVehicle
-    ? Object.entries(reportSummary.kmByVehicle).map(([name, km]) => ({ name, km }))
-    : [];
-  const maxKm = Math.max(...kmByVehicle.map(v => v.km), 1);
-  const rCompletedCount = reportSummary?.completed ?? reportTrips.filter(t => t.status === 'completed').length;
-  const rTotalKm = reportSummary?.totalKm ?? reportTrips.reduce((s, t) => s + (t.totalKm || 0), 0);
-  const rTotalCost = reportSummary?.totalAdditionalCost ?? 0;
-
   // ---- Vehicle status helpers ----
   const getVehicleTripInfo = (v) => {
     const vid = v.id || v.name;
@@ -276,7 +187,10 @@ export default function DispatcherDashboard() {
         subtitle="QUẢN LÝ XE - TIQN"
         userName={user?.name || 'Quản lý'}
         roleLabel="Điều hành"
-        rightContent={<NotificationBell role="dispatcher" userId={user?.employeeId} />}
+        userId={zaloUserId}
+        userPhone={user?.phone}
+        userAvatar={user?.avatar}
+        onCopyId={() => openSnackbar({ text: 'Đã copy ID!', type: 'success', duration: 1500 })}
       >
         <div className="header-date-input">
           <Input
@@ -290,7 +204,9 @@ export default function DispatcherDashboard() {
       <Tabs id="dispatcher-tabs" scrollable>
         {/* ======================== TAB: TRANG CHỦ ======================== */}
         <Tab key="home" label="Trang chủ">
+          <PullToRefresh onRefresh={() => loadData(selectedDate)}>
           <Box style={{ padding: '12px 16px', paddingBottom: 80 }}>
+            <RegisterButton onDone={() => loadData(selectedDate)} />
 
             {/* Warning banner */}
             {warnings.length > 0 && (
@@ -335,7 +251,7 @@ export default function DispatcherDashboard() {
                 const imgSrc = VEHICLE_IMAGE_MAP[vName] || v.image;
                 return (
                   <Box key={vid}
-                    onClick={() => trip ? navigate(`/dispatcher/trip/${trip.id}`) : navigate('/dispatcher/vehicles')}
+                    onClick={() => trip && navigate(`/dispatcher/trip/${trip.id}`)}
                     style={{ flex: '1 0 0', minWidth: 90, background: 'white', borderRadius: 12, boxShadow: COLORS.SHADOW_CARD, overflow: 'hidden', border: `1px solid ${cfg.color}40`, cursor: 'pointer' }}>
                     <Box style={{ position: 'relative', height: 60, background: COLORS.BG_PAGE, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       <Text style={{ fontSize: 24 }}>🚌</Text>
@@ -361,18 +277,16 @@ export default function DispatcherDashboard() {
             </Box>
 
             {loading ? (
-              <Box style={{ textAlign: 'center', padding: 20 }}><Spinner /></Box>
+              <SkeletonList count={3} />
             ) : todayTrips.length === 0 ? (
-              <Box style={{ textAlign: 'center', padding: 24, background: COLORS.BG_PAGE, borderRadius: 12 }}>
-                <Text style={{ color: COLORS.TEXT_SECONDARY, fontSize: 14 }}>Không có chuyến nào</Text>
-              </Box>
+              <EmptyState type="noTrips" />
             ) : (
               todayTrips.map(trip => (
                 <TripCard key={trip.id} trip={trip} vehicles={allVehicles} drivers={drivers} role="dispatcher" onAction={handleTripAction} />
               ))
             )}
           </Box>
-
+          </PullToRefresh>
         </Tab>
 
         {/* ======================== TAB: TẠO CHUYẾN ======================== */}
@@ -402,12 +316,9 @@ export default function DispatcherDashboard() {
             )}
 
             {loading ? (
-              <Box style={{ textAlign: 'center', padding: 40 }}><Spinner /></Box>
+              <SkeletonList count={3} lines={2} />
             ) : pendingRequests.length === 0 ? (
-              <Box style={{ textAlign: 'center', padding: '48px 20px' }}>
-                <Text style={{ fontSize: 40, marginBottom: 8 }}>📭</Text>
-                <Text style={{ color: COLORS.TEXT_SECONDARY, fontSize: 14 }}>Không có yêu cầu chờ duyệt</Text>
-              </Box>
+              <EmptyState type="noRequests" title="Không có yêu cầu chờ duyệt" />
             ) : (
               pendingRequests.map(req => {
                 const reqKey = req.name || req.id;
@@ -478,129 +389,7 @@ export default function DispatcherDashboard() {
 
         {/* ======================== TAB: BÁO CÁO ======================== */}
         <Tab key="reports" label="Báo cáo">
-          <Box style={{ padding: 14, paddingBottom: reportTrips.length > 0 ? 80 : 24 }}>
-            {/* Filters */}
-            <Box style={{ background: 'white', borderRadius: 14, padding: 14, marginBottom: 12, boxShadow: COLORS.SHADOW_CARD }}>
-              <Text bold style={{ fontSize: 14, color: COLORS.TEXT, marginBottom: 12 }}>🔍 Bộ lọc</Text>
-              <Box style={{ display: 'flex', gap: 10, marginBottom: 10 }}>
-                <Box style={{ flex: 1 }}>
-                  <Input label="Từ ngày" type="date" value={reportFilters.startDate}
-                    onChange={(e) => setReportFilters(f => ({ ...f, startDate: e.target.value }))} />
-                </Box>
-                <Box style={{ flex: 1 }}>
-                  <Input label="Đến ngày" type="date" value={reportFilters.endDate}
-                    onChange={(e) => setReportFilters(f => ({ ...f, endDate: e.target.value }))} />
-                </Box>
-              </Box>
-              <Box style={{ marginBottom: 12 }}>
-                <Text style={{ fontSize: 12, color: COLORS.TEXT_MUTED, marginBottom: 4 }}>Xe</Text>
-                <Select value={reportFilters.vehicle} onChange={(val) => setReportFilters(f => ({ ...f, vehicle: val || '' }))} placeholder="Tất cả xe" style={{ width: '100%' }}>
-                  {reportVehicleList.map(v => {
-                    const name = v.vehicleName || v.name;
-                    const id = v.id || v.name;
-                    return <Option key={id} value={id} title={name}>{name}{v.licensePlate ? ` • ${v.licensePlate}` : ''}</Option>;
-                  })}
-                </Select>
-              </Box>
-              <Button onClick={loadReport} disabled={reportLoading}
-                style={{ width: '100%', height: 42, background: COLORS.PURPLE || COLORS.PRIMARY, color: 'white', border: 'none', borderRadius: 10, fontSize: 14, fontWeight: 600 }}>
-                {reportLoading ? <Spinner /> : '🔍 Xem báo cáo'}
-              </Button>
-            </Box>
-
-            {/* Summary */}
-            <Box style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-              {[
-                { label: 'Chuyến HT', value: rCompletedCount, color: COLORS.PRIMARY, bg: COLORS.BG_PRIMARY },
-                { label: 'Tổng KM', value: `${rTotalKm.toLocaleString('vi-VN')} km`, color: COLORS.SUCCESS, bg: COLORS.BG_SUCCESS },
-                ...(rTotalCost > 0 ? [{ label: 'Chi phí PS', value: `${rTotalCost.toLocaleString('vi-VN')} ₫`, color: COLORS.WARNING, bg: COLORS.BG_WARNING }] : []),
-              ].map(s => (
-                <Box key={s.label} style={{ flex: 1, background: s.bg, borderRadius: 12, padding: '12px 8px', textAlign: 'center', border: `1px solid ${s.color}25` }}>
-                  <Text bold style={{ fontSize: 18, color: s.color }}>{s.value}</Text>
-                  <Text style={{ fontSize: 10, color: COLORS.TEXT_MUTED, marginTop: 2 }}>{s.label}</Text>
-                </Box>
-              ))}
-            </Box>
-
-            {/* KM chart */}
-            {kmByVehicle.length > 0 && (
-              <Box style={{ background: 'white', borderRadius: 14, padding: 14, marginBottom: 12, boxShadow: COLORS.SHADOW_CARD }}>
-                <Text bold style={{ fontSize: 14, color: COLORS.TEXT, marginBottom: 12 }}>📊 KM theo xe</Text>
-                {kmByVehicle.map(v => (
-                  <Box key={v.name} style={{ marginBottom: 12 }}>
-                    <Box style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                      <Text style={{ fontSize: 13, color: COLORS.TEXT }}>{v.name}</Text>
-                      <Text bold style={{ fontSize: 13, color: COLORS.PRIMARY }}>{v.km.toLocaleString('vi-VN')} km</Text>
-                    </Box>
-                    <Box style={{ background: COLORS.BG_MUTED, borderRadius: 6, height: 10, overflow: 'hidden' }}>
-                      <Box style={{ width: `${(v.km / maxKm) * 100}%`, height: '100%', background: COLORS.HEADER_GRADIENT, borderRadius: 6, minWidth: v.km > 0 ? 4 : 0, transition: 'width 0.3s ease' }} />
-                    </Box>
-                  </Box>
-                ))}
-              </Box>
-            )}
-
-            {/* Trip table */}
-            {reportTrips.length > 0 && (
-              <Box style={{ background: 'white', borderRadius: 14, padding: 14, marginBottom: 12, boxShadow: COLORS.SHADOW_CARD }}>
-                <Text bold style={{ fontSize: 14, color: COLORS.TEXT, marginBottom: 12 }}>📋 Danh sách chuyến ({reportTrips.length})</Text>
-                <Box style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                    <thead>
-                      <tr style={{ background: COLORS.BG_MUTED }}>
-                        {['Ngày', 'Xe', 'Tài xế', 'KM đầu', 'KM cuối', 'Tổng KM'].map(h => (
-                          <th key={h} style={{ padding: '8px 6px', textAlign: 'left', color: COLORS.TEXT_MUTED, fontWeight: 600, whiteSpace: 'nowrap' }}>{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {reportTrips.map((trip, i) => {
-                        const totalTripKm = trip.totalKm ?? (trip.kmStart && trip.kmEnd ? trip.kmEnd - trip.kmStart : null);
-                        return (
-                          <tr key={trip.id || trip.name} style={{ borderBottom: `1px solid ${COLORS.BORDER_LIGHT}`, background: i % 2 === 0 ? 'white' : COLORS.BG_LIGHT }}>
-                            <td style={{ padding: '7px 6px', color: COLORS.TEXT, whiteSpace: 'nowrap' }}>{fmtDate(trip.date || trip.tripDate)}</td>
-                            <td style={{ padding: '7px 6px', color: COLORS.TEXT }}>{trip.vehicleName || '—'}</td>
-                            <td style={{ padding: '7px 6px', color: COLORS.TEXT }}>{trip.driverName || '—'}</td>
-                            <td style={{ padding: '7px 6px', color: COLORS.TEXT }}>{trip.kmStart?.toLocaleString('vi-VN') || '—'}</td>
-                            <td style={{ padding: '7px 6px', color: COLORS.TEXT }}>{trip.kmEnd?.toLocaleString('vi-VN') || '—'}</td>
-                            <td style={{ padding: '7px 6px', color: COLORS.PRIMARY, fontWeight: 600 }}>{totalTripKm != null ? totalTripKm.toLocaleString('vi-VN') : '—'}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </Box>
-              </Box>
-            )}
-
-            {reportTrips.length === 0 && !reportLoading && (
-              <Box style={{ textAlign: 'center', padding: '40px 0' }}>
-                <Text style={{ fontSize: 40 }}>📭</Text>
-                <Text style={{ color: COLORS.TEXT_MUTED, fontSize: 14, marginTop: 8 }}>Không có dữ liệu trong khoảng thời gian này</Text>
-              </Box>
-            )}
-
-            {exportUrl && (
-              <Box style={{ background: COLORS.BG_PAGE, borderRadius: 10, padding: '12px 14px', border: `1.5px dashed ${COLORS.SUCCESS}` }}>
-                <Text style={{ fontSize: 12, color: COLORS.TEXT_SECONDARY, marginBottom: 6 }}>📎 File đã tạo — copy link và mở trong trình duyệt:</Text>
-                <Box style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <Text style={{ fontSize: 11, color: COLORS.PRIMARY, wordBreak: 'break-all', flex: 1, background: 'white', padding: '6px 8px', borderRadius: 6, border: `1px solid ${COLORS.BORDER}` }}>{exportUrl}</Text>
-                  <Button size="small" onClick={() => { navigator.clipboard?.writeText(exportUrl).then(() => alert('Đã copy link!')).catch(() => alert('Copy thủ công: ' + exportUrl)); }}
-                    style={{ background: COLORS.PRIMARY, color: 'white', border: 'none', borderRadius: 8, padding: '8px 10px', flexShrink: 0, fontSize: 12 }}>Copy</Button>
-                </Box>
-              </Box>
-            )}
-          </Box>
-
-          {/* Fixed export button */}
-          {reportTrips.length > 0 && (
-            <Box style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '10px 16px', background: 'white', boxShadow: COLORS.SHADOW_BOTTOM, zIndex: 99 }}>
-              <Button onClick={handleExportCsv} disabled={exporting}
-                style={{ width: '100%', height: 48, background: COLORS.SUCCESS, color: 'white', border: 'none', borderRadius: 12, fontSize: 15, fontWeight: 600 }}>
-                {exporting ? '⏳ Đang tạo file...' : '📥 Tải Excel (.xlsx)'}
-              </Button>
-            </Box>
-          )}
+          <ReportsTab />
         </Tab>
       </Tabs>
 

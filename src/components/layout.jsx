@@ -1,4 +1,3 @@
-import { getSystemInfo } from "zmp-sdk";
 import { AnimationRoutes, App, Route, SnackbarProvider, ZMPRouter } from "zmp-ui";
 
 // Pages - Home
@@ -27,12 +26,9 @@ import DriverTripDetail from "../pages/driver/TripDetail";
 import Checkin from "../pages/driver/Checkin";
 import Checkout from "../pages/driver/Checkout";
 
-// Notifications
-import NotificationList from "../pages/notifications/NotificationList";
 
 const Layout = () => {
   return (
-    // <App theme={getSystemInfo().zaloTheme}>
     <App theme="light">
       <SnackbarProvider>
         <ZMPRouter>
@@ -65,8 +61,6 @@ const Layout = () => {
             <Route path="/driver/checkin/:id" element={<Checkin />} />
             <Route path="/driver/checkout/:id" element={<Checkout />} />
 
-            {/* Shared */}
-            <Route path="/notifications" element={<NotificationList />} />
           </AnimationRoutes>
         </ZMPRouter>
       </SnackbarProvider>

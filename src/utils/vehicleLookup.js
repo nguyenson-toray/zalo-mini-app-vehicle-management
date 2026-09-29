@@ -1,7 +1,7 @@
 /**
- * Helpers để lookup xe/tài xế từ cả 2 nguồn:
- * - Local constants: VEHICLES/DRIVERS dùng integer id
- * - ERPNext: vehicleId/driverId là docname string, kèm vehicleName/driverName
+ * Helpers để lookup xe/tài xế.
+ * Sau khi server bỏ TIQN Driver, driverId = Zalo user ID.
+ * Trip data từ server luôn kèm driverName, vehicleName → display dùng trực tiếp.
  */
 
 export const findVehicle = (vehicles = [], trip = {}) =>
@@ -11,7 +11,7 @@ export const findVehicle = (vehicles = [], trip = {}) =>
 
 export const findDriver = (drivers = [], trip = {}) =>
   drivers.find(d =>
-    String(d.id) === String(trip.driverId) || d.name === trip.driverId
+    String(d.name) === String(trip.driverId) || String(d.id) === String(trip.driverId)
   );
 
 export const getVehicleDisplay = (vehicle, trip = {}) => ({
@@ -20,6 +20,6 @@ export const getVehicleDisplay = (vehicle, trip = {}) => ({
 });
 
 export const getDriverDisplay = (driver, trip = {}) => ({
-  name: driver?.driver_name || driver?.name || trip.driverName || trip.driverId || '?',
-  phone: driver?.phone || '',
+  name: driver?.driver_name || driver?.name || trip.driverName || '?',
+  phone: driver?.phone || trip.driverPhone || '',
 });

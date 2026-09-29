@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { Box, Button, Input, Page, Spinner, Text, useNavigate, useParams, useSnackbar } from 'zmp-ui';
+import { Box, Button, Checkbox, Input, Page, Spinner, Text, useNavigate, useParams, useSnackbar } from 'zmp-ui';
+import { openChat } from 'zmp-sdk/apis';
 import AppHeader from '../../components/AppHeader';
 import { authService } from '../../services/authService';
 import { requestService } from '../../services/tripService';
-
-const PRIMARY = '#006AF5';
+import { api } from '../../services/erpnextApi';
+import { COLORS } from '../../constants/color';
 
 const getPlus30Min = () => {
   const d = new Date(Date.now() + 30 * 60 * 1000);
@@ -36,10 +37,14 @@ export default function RequestForm() {
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState({});
+  const [showSuccess, setShowSuccess] = useState(false);
+  const [dispatcherZaloId, setDispatcherZaloId] = useState(null);
+  const [notifyDispatcher, setNotifyDispatcher] = useState(false);
 
   useEffect(() => {
     if (!user) { navigate('/'); return; }
     if (isEdit) loadRequest();
+    api.getDispatcherZaloId().then(id => setDispatcherZaloId(id));
   }, [id]);
 
   const loadRequest = async () => {
@@ -87,9 +92,9 @@ export default function RequestForm() {
 
     const requestTime = `${form.departDate}T${form.departTime}:00`;
     const payload = {
-      employeeId: user?.employeeId || '',
-      employeeName: user?.name || '',
-      zaloUserId: null,
+      employeeId: user?.employeeId || user?.zaloUserId || '',
+      employeeName: user?.name || 'Nhân viên',
+      zaloUserId: user?.zaloUserId || null,
       requestTime,
       returnTime: form.returnTime ? `${form.departDate}T${form.returnTime}:00` : null,
       fromLocation: form.fromLocation,
@@ -105,19 +110,49 @@ export default function RequestForm() {
 
     setSubmitting(false);
     if (result.success) {
-      openSnackbar({
-        text: isEdit ? '✅ Đã cập nhật yêu cầu' : '✅ Gửi yêu cầu thành công! Chờ điều hành xếp xe.',
-        type: 'success', duration: 3000,
-      });
-      navigate(isEdit ? `/requester/request/${id}` : '/requester/history');
+      if (isEdit) {
+        openSnackbar({ text: '✅ Đã cập nhật yêu cầu', type: 'success', duration: 3000 });
+        navigate(`/requester/request/${id}`);
+      } else {
+        if (notifyDispatcher && dispatcherZaloId) {
+          try { await openChat({ type: 'user', id: String(dispatcherZaloId), message: chatMessage }); } catch (_) { }
+        }
+        setShowSuccess(true);
+      }
     } else {
       openSnackbar({ text: result.error || 'Có lỗi xảy ra', type: 'error', duration: 3000 });
     }
   };
 
+  const chatMessage = `Xin chào, tôi là ${user?.name || ''} vừa gửi yêu cầu xe:\n- Ngày: ${form.departDate} lúc ${form.departTime}\n- Từ: ${form.fromLocation} → ${form.toLocation}\n- Mục đích: ${form.purpose}\nNhờ điều hành xếp xe giúp. Cảm ơn!`;
+
+  if (showSuccess) return (
+    <Page>
+      <AppHeader gradient={COLORS.HEADER_GRADIENT} title="Gửi yêu cầu xe" onBack={() => navigate('/requester')} />
+      <Box style={{ padding: '60px 24px', textAlign: 'center' }}>
+        <Text style={{ fontSize: 56, marginBottom: 16 }}>✅</Text>
+        <Text bold style={{ fontSize: 20, color: '#141415', marginBottom: 8 }}>
+          Gửi yêu cầu thành công!
+        </Text>
+        <Text style={{ fontSize: 14, color: '#767A7F', marginBottom: 32 }}>
+          Chờ điều hành xếp xe cho bạn
+        </Text>
+        <Button
+          onClick={() => navigate('/requester')}
+          style={{
+            width: '100%', height: 50, background: COLORS.PRIMARY, color: 'white',
+            borderRadius: 12, fontSize: 16, fontWeight: 700,
+          }}
+        >
+          Về trang chủ
+        </Button>
+      </Box>
+    </Page>
+  );
+
   if (loading) return (
     <Page>
-      <AppHeader gradient={PRIMARY} title={isEdit ? '✏️ Sửa yêu cầu xe' : '📤 Gửi yêu cầu xe'} onBack={() => navigate(-1)} />
+      <AppHeader gradient={COLORS.HEADER_GRADIENT} title={isEdit ? '✏️ Sửa yêu cầu xe' : '📤 Gửi yêu cầu xe'} onBack={() => navigate(-1)} />
       <Box style={{ display: 'flex', justifyContent: 'center', padding: '60px 0' }}><Spinner /></Box>
     </Page>
   );
@@ -125,27 +160,12 @@ export default function RequestForm() {
   return (
     <Page>
       <AppHeader
-        gradient={PRIMARY}
+        gradient={COLORS.HEADER_GRADIENT}
         title={isEdit ? '✏️ Sửa yêu cầu xe' : '📤 Chi tiết yêu cầu xe'}
         onBack={() => navigate(-1)}
       />
 
       <Box style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '12px', paddingBottom: '80px' }}>
-
-        {/* Employee info */}
-        {/* <Box style={{ background: 'white', borderRadius: '12px', padding: '14px', boxShadow: '0 1px 6px rgba(0,0,0,0.07)' }}>
-          <Text bold style={{ fontSize: '14px', color: PRIMARY, marginBottom: '10px' }}>👤 Người yêu cầu</Text>
-          <Box style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <Box style={{
-              width: '44px', height: '44px', borderRadius: '12px', background: '#E8F1FF',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '22px', flexShrink: 0,
-            }}>👤</Box>
-            <Box>
-              <Text bold style={{ fontSize: '15px', color: '#141415' }}>{user?.name}</Text>
-              <Text style={{ fontSize: '12px', color: '#767A7F' }}>Mã NV: {user?.employeeId}</Text>
-            </Box>
-          </Box>
-        </Box> */}
 
         {/* Time */}
         <Box style={{ background: 'white', borderRadius: '12px', padding: '14px', boxShadow: '0 1px 6px rgba(0,0,0,0.07)' }}>
@@ -263,13 +283,24 @@ export default function RequestForm() {
               }}
             />
           </Box>
+
+          {!isEdit && (
+            <Box style={{ marginTop: 12, background: 'white', borderRadius: 12, padding: '10px 14px', border: '1px solid #e0e0e0' }}>
+              <Checkbox
+                value="notify"
+                checked={notifyDispatcher}
+                onChange={e => setNotifyDispatcher(e.target.checked)}
+                label="📩 Nhắn tin cho điều hành đã yêu cầu xe"
+              />
+            </Box>
+          )}
         </Box>
         <Box style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '12px 16px', background: 'white', boxShadow: '0 -2px 12px rgba(0,0,0,0.1)' }}>
           <Button
             onClick={handleSubmit}
             loading={submitting}
             style={{
-              width: '100%', height: '50px', background: PRIMARY, color: 'white',
+              width: '100%', height: '50px', background: COLORS.PRIMARY, color: 'white',
               border: 'none', borderRadius: '12px', fontSize: '16px', fontWeight: 700,
             }}
           >

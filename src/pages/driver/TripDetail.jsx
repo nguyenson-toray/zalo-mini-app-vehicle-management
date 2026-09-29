@@ -145,15 +145,10 @@ export default function DriverTripDetail() {
               </Box>
             </Box>
 
-            {/* Stops */}
-            {trip.stops && trip.stops.length > 2 && (
-              <Box style={{ marginTop: '10px' }}>
-                <Text style={{ fontSize: '12px', color: COLORS.TEXT_MUTED, marginBottom: '6px' }}>Điểm dừng ({trip.stops.length})</Text>
-                {trip.stops.map((s, i) => (
-                  <Text key={i} style={{ fontSize: '12px', color: COLORS.TEXT_SECONDARY, marginBottom: '2px' }}>
-                    {i + 1}. {s.location}
-                  </Text>
-                ))}
+            {/* Dispatcher note */}
+            {trip.dispatcherNote && (
+              <Box style={{ background: COLORS.BG_WARNING, borderRadius: '8px', padding: '8px 10px', marginTop: '8px' }}>
+                <Text style={{ fontSize: '12px', color: COLORS.WARNING, fontWeight: 600 }}>📌 {trip.dispatcherNote}</Text>
               </Box>
             )}
 
@@ -235,7 +230,6 @@ export default function DriverTripDetail() {
             <Text bold style={{ fontSize: '14px', color: COLORS.TEXT, marginBottom: '12px' }}>⏱️ Lịch sử</Text>
             {[
               { time: trip.createdAt, label: 'Tạo chuyến', color: COLORS.PURPLE },
-              { time: trip.confirmedAt, label: 'Xác nhận', color: COLORS.PRIMARY },
               { time: trip.checkinTime, label: 'Bắt đầu', color: COLORS.SUCCESS },
               { time: trip.checkoutTime, label: 'Hoàn thành', color: COLORS.TEXT_MUTED },
             ].filter(e => e.time).map((e, i) => (

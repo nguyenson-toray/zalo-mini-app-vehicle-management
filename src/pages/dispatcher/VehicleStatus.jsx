@@ -34,8 +34,7 @@ export default function VehicleStatus() {
 
   const statusButtons = [
     { status: VEHICLE_STATUS.AVAILABLE, label: '🟢 Sẵn sàng', color: COLORS.SUCCESS, bg: COLORS.BG_SUCCESS },
-    { status: VEHICLE_STATUS.MAINTENANCE, label: '🟡 Bảo trì', color: COLORS.WARNING, bg: COLORS.BG_WARNING },
-    { status: VEHICLE_STATUS.BROKEN, label: '🔴 Hỏng hóc', color: COLORS.ERROR, bg: COLORS.BG_ERROR },
+    { status: VEHICLE_STATUS.NOT_AVAILABLE, label: '🔴 Không sẵn sàng', color: COLORS.ERROR, bg: COLORS.BG_ERROR },
   ];
 
   return (

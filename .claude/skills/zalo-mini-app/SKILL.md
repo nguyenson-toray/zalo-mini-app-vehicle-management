@@ -29,6 +29,7 @@ import { getUserInfo, authorize } from "zmp-sdk/apis";
 ## References
 
 ### APIs
+- [error-codes.md](./references/error-codes.md) - SDK error codes & handling patterns
 - [api-overview.md](./references/api-overview.md) - API categories & patterns
 - [api-user.md](./references/api-user.md) - authorize, getUserInfo, getPhoneNumber
 - [api-storage.md](./references/api-storage.md) - setItem, getItem, storage APIs

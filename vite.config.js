@@ -10,6 +10,17 @@ export default () => {
     plugins: [zaloMiniApp(), react()],
     build: {
       assetsInlineLimit: 0,
+      // Thêm đoạn cấu hình rollupOptions dưới đây để chia nhỏ file index.js
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            // Gom tất cả mã nguồn từ thư mục node_modules (các thư viện ngoài) thành một file vendor riêng
+            if (id.includes('node_modules')) {
+              return 'vendor';
+            }
+          }
+        }
+      }
     },
   });
 };

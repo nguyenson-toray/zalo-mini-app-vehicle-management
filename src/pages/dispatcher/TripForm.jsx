@@ -5,7 +5,7 @@ const { Option } = Select;
 import AppHeader from '../../components/AppHeader';
 import { tripService, requestService, vehicleService } from '../../services/tripService';
 import { authService } from '../../services/authService';
-import { VEHICLES, DRIVERS, VEHICLE_STATUS_CONFIG } from '../../constants/vehicles';
+import { VEHICLES, VEHICLE_STATUS_CONFIG } from '../../constants/vehicles';
 import { COLORS } from '../../constants/color';
 
 const timeNowPlus = (mins) => {
@@ -40,24 +40,22 @@ export default function TripForm() {
   const [form, setForm] = useState({
     tripType: hasRequests ? 'on_demand' : 'fixed',
     vehicleId: '',
-    driverId: '',
     date: today,
     departTime: timeNowPlus(20),
     fromLocation: '',
     toLocation: '',
+    purpose: '',
     notes: '',
   });
   const [passengers, setPassengers] = useState([]);
 
   // Data lists
   const [vehicleList, setVehicleList] = useState([]); // includes status
-  const [driverList, setDriverList] = useState([]);
+  const [driverList, setDriverList] = useState([]);   // for driver name display
   const [pendingRequests, setPendingRequests] = useState(stateRequests);
 
   // Selection
-  const [selectedReqIds, setSelectedReqIds] = useState(preloadedIds);
-  const [autoDriver, setAutoDriver] = useState(null);
-
+  const selectedReqIds = preloadedIds;
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState({});
@@ -65,16 +63,13 @@ export default function TripForm() {
   useEffect(() => {
     loadMeta();
     if (isEdit) loadTrip();
-    console.log('[TripForm] preloadedIds:', preloadedIds, 'from state:', stateIds, 'from URL:', urlIds);
   }, [id]);
 
   // Khi danh sách requests + selectedReqIds thay đổi → auto-fill form
   useEffect(() => {
-    console.log('[TripForm] auto-fill check:', { pendingCount: pendingRequests.length, selectedCount: selectedReqIds.length, selectedReqIds });
     if (pendingRequests.length === 0 || selectedReqIds.length === 0) return;
     const selectedSet = new Set(selectedReqIds.map(String));
     const selected = pendingRequests.filter(r => selectedSet.has(String(r.id)) || selectedSet.has(String(r.name)));
-    console.log('[TripForm] matched requests:', selected.length, 'of', pendingRequests.length);
     if (selected.length === 0) return;
     const first = selected[0];
 
@@ -94,8 +89,8 @@ export default function TripForm() {
     const combinedPurpose = purposes.join(' | ');
 
     // Gom ghi chú
-    const notes = [...new Set(selected.map(r => r.notes?.trim()).filter(Boolean))];
-    const combinedNotes = notes.join(' | ');
+    const notesList = [...new Set(selected.map(r => r.notes?.trim()).filter(Boolean))];
+    const combinedNotes = notesList.join(' | ');
 
     setForm(f => ({
       ...f,
@@ -103,7 +98,8 @@ export default function TripForm() {
       departTime: reqTime,
       fromLocation: first.fromLocation || f.fromLocation,
       toLocation: first.toLocation || f.toLocation,
-      notes: combinedPurpose ? `${combinedPurpose}${combinedNotes ? ` | ${combinedNotes}` : ''}` : (combinedNotes || f.notes),
+      purpose: combinedPurpose || f.purpose,
+      notes: combinedNotes || f.notes,
     }));
     setPassengers(selected.map((r, i) => ({
       requestId: r.id || r.name,
@@ -121,7 +117,7 @@ export default function TripForm() {
         requestService.getRequests('pending'),
       ]);
       setVehicleList(Array.isArray(vList) && vList.length > 0 ? vList : VEHICLES);
-      setDriverList(Array.isArray(dList) && dList.length > 0 ? dList : DRIVERS);
+      setDriverList(Array.isArray(dList) ? dList : []);
       // Merge: keep stateRequests that aren't in API results (in case status changed)
       const apiReqs = Array.isArray(reqs) ? reqs : [];
       if (stateRequests.length > 0) {
@@ -134,7 +130,6 @@ export default function TripForm() {
     } catch (e) {
       console.error('loadMeta error:', e);
       setVehicleList(VEHICLES);
-      setDriverList(DRIVERS);
       if (stateRequests.length === 0) setPendingRequests([]);
     }
   };
@@ -146,11 +141,11 @@ export default function TripForm() {
       setForm({
         tripType: trip.tripType || 'fixed',
         vehicleId: trip.vehicleId || '',
-        driverId: trip.driverId || '',
         date: trip.date || today,
         departTime: trip.departTime || timeNowPlus(20),
         fromLocation: trip.fromLocation || '',
         toLocation: trip.toLocation || '',
+        purpose: trip.purpose || '',
         notes: trip.notes || '',
       });
       setPassengers(trip.passengers || []);
@@ -160,53 +155,25 @@ export default function TripForm() {
 
   // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-  const getDriverDisplayName = (d) => d.driver_name || d.name || '';
-  const getDriverId = (d) => String(d.name || d.id || '');
-
-  const findDefaultDriver = (vehicleId, drivers) => {
-    if (!vehicleId) return null;
-    return drivers.find(d =>
-      d.assigned_vehicle === vehicleId ||
-      String(d.vehicleId) === String(vehicleId)
-    ) || null;
-  };
-
   const getVehicleStatusInfo = (v) => {
     const status = v.status || (v.currentTrip ? 'in_trip' : 'available');
     return VEHICLE_STATUS_CONFIG[status] || VEHICLE_STATUS_CONFIG.available;
   };
 
+  // Tìm tài xế được gán cho xe (từ get_drivers: assigned_vehicle hoặc assigned_vehicle_name)
+  const getAssignedDriverName = (vehicleId) => {
+    if (!vehicleId || driverList.length === 0) return null;
+    const d = driverList.find(d =>
+      d.assigned_vehicle === vehicleId || String(d.vehicleId) === String(vehicleId)
+    );
+    return d ? (d.driver_name || d.driverName || d.name || '') : null;
+  };
+
   // ─── Handlers ────────────────────────────────────────────────────────────────
 
   const handleVehicleChange = (vehicleId) => {
-    const drivers = driverList.length > 0 ? driverList : DRIVERS;
-    const defDriver = findDefaultDriver(vehicleId, drivers);
-    setForm(f => ({ ...f, vehicleId, driverId: defDriver ? getDriverId(defDriver) : '' }));
-    setAutoDriver(defDriver ? { displayName: getDriverDisplayName(defDriver), phone: defDriver.phone || '' } : null);
-    setErrors(e => ({ ...e, vehicleId: '', driverId: '' }));
-  };
-
-  const handleDriverChange = (driverId) => {
-    setForm(f => ({ ...f, driverId }));
-    const drivers = driverList.length > 0 ? driverList : DRIVERS;
-    const defDriver = findDefaultDriver(form.vehicleId, drivers);
-    if (defDriver && getDriverId(defDriver) !== driverId) setAutoDriver(null);
-    setErrors(e => ({ ...e, driverId: '' }));
-  };
-
-  const movePassenger = (index, dir) => {
-    const newList = [...passengers];
-    const swap = index + dir;
-    if (swap < 0 || swap >= newList.length) return;
-    [newList[index], newList[swap]] = [newList[swap], newList[index]];
-    newList.forEach((p, i) => p.order = i + 1);
-    setPassengers(newList);
-  };
-
-  const removePassenger = (index) => {
-    const p = passengers[index];
-    setPassengers(passengers.filter((_, i) => i !== index).map((x, i) => ({ ...x, order: i + 1 })));
-    if (p.requestId) setSelectedReqIds(prev => prev.filter(id => String(id) !== String(p.requestId)));
+    setForm(f => ({ ...f, vehicleId }));
+    setErrors(e => ({ ...e, vehicleId: '' }));
   };
 
   // ─── Submit ───────────────────────────────────────────────────────────────────
@@ -226,21 +193,22 @@ export default function TripForm() {
     if (Object.keys(e).length > 0) { setErrors(e); return; }
     setSubmitting(true);
 
-    const payload = {
-      ...form,
-      passengers,
-      tripName: `Chuyến ${form.fromLocation} → ${form.toLocation}`,
-    };
-
-    if (!form.driverId) {
-      delete payload.driverId;
-    }
-
     const selectedSet = new Set(selectedReqIds.map(String));
     const requestNames = pendingRequests
       .filter(r => selectedSet.has(String(r.id)) || selectedSet.has(String(r.name)))
       .map(r => String(r.name || r.id || '').trim())
       .filter(Boolean);
+
+    const payload = {
+      ...form,
+      tripName: `Chuyến ${form.fromLocation} → ${form.toLocation}`,
+    };
+
+    // Chỉ gửi passengers khi tạo/sửa chuyến trực tiếp, KHÔNG gửi khi combine
+    // Server suy ra passengers từ request_names — gửi riêng sẽ cắt đứt liên kết
+    if (isEdit || requestNames.length === 0) {
+      payload.passengers = passengers;
+    }
 
     let result;
     if (isEdit) {
@@ -249,9 +217,8 @@ export default function TripForm() {
       // Tạo chuyến + duyệt tất cả requests đã chọn (xếp xe = duyệt)
       result = await requestService.combineRequestsToTrip(requestNames, payload);
     } else {
-      result = await tripService.createTrFip(payload);
+      result = await tripService.createTrip(payload);
     }
-    console.log('handleSubmit result:', result);
     setSubmitting(false);
     if (result.success) {
       openSnackbar({ text: isEdit ? 'Đã cập nhật chuyến' : 'Đã tạo chuyến & duyệt yêu cầu', type: 'success', duration: 2000 });
@@ -266,7 +233,6 @@ export default function TripForm() {
   );
 
   const vehicles = vehicleList.length > 0 ? vehicleList : VEHICLES;
-  const drivers = driverList.length > 0 ? driverList : DRIVERS;
 
   return (
     <Page>
@@ -330,7 +296,7 @@ export default function TripForm() {
         )}
 
         {/* Vehicle */}
-        <Box style={{ marginBottom: autoDriver ? '8px' : '16px' }}>
+        <Box style={{ marginBottom: '16px' }}>
           <Text style={{ fontSize: '13px', fontWeight: 600, color: COLORS.TEXT_SECONDARY, marginBottom: '6px' }}>Xe *</Text>
           <Select
             placeholder="-- Chọn xe --"
@@ -343,53 +309,18 @@ export default function TripForm() {
               const cfg = getVehicleStatusInfo(v);
               const name = v.vehicleName || v.name;
               const plate = v.licensePlate || v.plate;
+              const driverName = getAssignedDriverName(v.id);
               const statusLabel = (v.status || 'available') === 'available' ? '' : ` — ${cfg.label}`;
+              const label = `${name} • ${plate}${driverName ? `  •  ${driverName}` : ''}${statusLabel}`;
               return (
-                <Option key={v.id} value={v.id} title={`${name} • ${plate}${statusLabel}`}>
-                  {cfg.icon} {name} • {plate}{statusLabel}
+                <Option key={v.id} value={v.id} title={label}>
+                  {cfg.icon} {label}
                 </Option>
               );
             })}
           </Select>
           {errors.vehicleId && <Text style={{ fontSize: '11px', color: COLORS.ERROR, marginTop: '4px' }}>{errors.vehicleId}</Text>}
         </Box>
-
-        {/* Driver badge */}
-        {autoDriver && (
-          <Box style={{
-            background: COLORS.BG_SUCCESS, borderRadius: '10px', padding: '10px 14px',
-            marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px',
-            border: `1px solid ${COLORS.BG_SUCCESS}`,
-          }}>
-            <Text style={{ fontSize: '20px' }}>🧑‍✈️</Text>
-            <Box style={{ flex: 1 }}>
-              <Text style={{ fontSize: '11px', color: COLORS.SUCCESS, fontWeight: 600 }}>Tài xế mặc định</Text>
-              <Text bold style={{ fontSize: '14px', color: COLORS.SUCCESS }}>
-                {autoDriver.displayName}{autoDriver.phone ? ` • ${autoDriver.phone}` : ''}
-              </Text>
-            </Box>
-            <Text style={{ fontSize: '11px', color: COLORS.SUCCESS }}>✓ Tự động</Text>
-          </Box>
-        )}
-
-        {/* Driver */}
-        <Box style={{ marginBottom: '16px' }}>
-          <Text style={{ fontSize: '13px', fontWeight: 600, color: COLORS.TEXT_SECONDARY, marginBottom: '6px' }}>Tài xế *</Text>
-          <Select
-            placeholder="-- Chọn tài xế --"
-            value={form.driverId}
-            onChange={(val) => handleDriverChange(val)}
-            style={{ width: '100%' }}
-          >
-            {drivers.map(d => (
-              <Option key={getDriverId(d)} value={getDriverId(d)} title={getDriverDisplayName(d)}>
-                {getDriverDisplayName(d)}{d.phone ? ` • ${d.phone}` : ''}
-              </Option>
-            ))}
-          </Select>
-          {errors.driverId && <Text style={{ fontSize: '11px', color: COLORS.ERROR, marginTop: '4px' }}>{errors.driverId}</Text>}
-        </Box>
-
         {/* Date + Time */}
         <Box style={{ display: 'flex', gap: '10px', marginBottom: '16px' }}>
           <Box style={{ flex: 1 }}>
@@ -445,32 +376,6 @@ export default function TripForm() {
           />
         </Box>
 
-        {/* Passengers */}
-        {passengers.length > 0 && (
-          <Box style={{ marginBottom: '16px' }}>
-            <Text bold style={{ fontSize: '14px', color: COLORS.TEXT, marginBottom: '10px' }}>
-              👥 Hành khách ({passengers.length})
-            </Text>
-            {passengers.map((p, i) => (
-              <Box key={i} style={{
-                background: 'white', borderRadius: '10px', padding: '10px 12px',
-                marginBottom: '8px', border: `1px solid ${COLORS.BORDER}`,
-                display: 'flex', alignItems: 'center', gap: '10px',
-              }}>
-                <Text bold style={{ fontSize: '13px', color: COLORS.TEXT_MUTED, minWidth: '20px' }}>#{p.order}</Text>
-                <Box style={{ flex: 1 }}>
-                  <Text style={{ fontSize: '13px', color: COLORS.TEXT, fontWeight: 600 }}>{p.passengerName || p.name}</Text>
-                  <Text style={{ fontSize: '11px', color: COLORS.TEXT_MUTED }}>{p.fromLocation}</Text>
-                </Box>
-                <Box style={{ display: 'flex', gap: '4px' }}>
-                  <Button onClick={() => movePassenger(i, -1)} style={{ width: '28px', height: '28px', background: COLORS.BG_MUTED, color: COLORS.TEXT_MUTED, border: 'none', borderRadius: '6px', padding: 0 }}>↑</Button>
-                  <Button onClick={() => movePassenger(i, 1)} style={{ width: '28px', height: '28px', background: COLORS.BG_MUTED, color: COLORS.TEXT_MUTED, border: 'none', borderRadius: '6px', padding: 0 }}>↓</Button>
-                  <Button onClick={() => removePassenger(i)} style={{ width: '28px', height: '28px', background: COLORS.BG_ERROR, color: COLORS.ERROR, border: 'none', borderRadius: '6px', padding: 0 }}>✕</Button>
-                </Box>
-              </Box>
-            ))}
-          </Box>
-        )}
 
         {/* Submit */}
         <Box style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '12px 16px', background: 'white', boxShadow: COLORS.SHADOW_BOTTOM }}>

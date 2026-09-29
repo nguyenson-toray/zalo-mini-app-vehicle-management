@@ -3,6 +3,7 @@
 // Phase 1: dùng localStorage mock (./api)
 // Phase 2: đổi import sang ./erpnextApi để kết nối ERPNext
 import { api, localNow } from './erpnextApi';
+import { withCache } from '../utils/cache';
 
 const getTodayStr = () => new Date().toISOString().split('T')[0];
 
@@ -43,6 +44,8 @@ export const tripService = {
   },
 
   createTrip: async (tripData) => {
+    // Server suy tài xế từ xe — không gửi driverId
+    const { driverId: _drop, ...rest } = tripData;
     const payload = {
       tripType: 'on_demand',
       status: 'scheduled',
@@ -56,7 +59,7 @@ export const tripService = {
       checkoutNotes: '',
       checkinTime: null,
       checkoutTime: null,
-      ...tripData
+      ...rest
     };
     const res = await api.post('/trips', payload);
     return res.success ? { success: true, data: res.data } : { success: false, error: res.error };
@@ -79,23 +82,20 @@ export const tripService = {
     return res.success ? { success: true, data: res.data } : { success: false, error: res.error };
   },
 
-  // Get fixed templates for driver that haven't been started today
-  // driverId: ERPNext docname hoặc integer; localDriverId: integer từ DRIVERS constant
-  getAvailableFixedTemplatesForDriver: async (driverId, localDriverId) => {
+  // Get fixed templates for driver that haven't been started today.
+  // Sau khi server bỏ TIQN Driver, lịch cố định match theo XE chứ không theo tài xế.
+  // vehicleId lấy từ user session (user.vehicleId — xe được gán cho tài xế).
+  getAvailableFixedTemplatesForDriver: async (_driverId, vehicleId) => {
     const { FIXED_TRIP_TEMPLATES } = await import('../constants/fixedTrips');
-    // Ưu tiên localDriverId (integer) để match với template, fallback về driverId
-    const matchId = localDriverId != null ? localDriverId : driverId;
-    const driverTemplates = FIXED_TRIP_TEMPLATES.filter(t =>
-      String(t.driverId) === String(matchId)
-    );
+    // Match templates theo vehicleId (xe được gán cho tài xế hiện tại)
+    const driverTemplates = vehicleId
+      ? FIXED_TRIP_TEMPLATES.filter(t => String(t.vehicleId) === String(vehicleId))
+      : [];
 
     const res = await api.get('/trips');
     const today = getTodayStr();
     const todayFixed = res.success
-      ? res.data.filter(t =>
-        t.date === today && t.tripType === 'fixed' &&
-        (String(t.driverId) === String(driverId) || String(t.driverId) === String(matchId))
-      )
+      ? res.data.filter(t => t.date === today && t.tripType === 'fixed')
       : [];
 
     // Return templates that don't have a trip record yet today
@@ -105,8 +105,8 @@ export const tripService = {
   },
 
   // Driver initiates a fixed trip from a template
-  // overrideDriverId: ERPNext docname của tài xế (nếu dùng ERPNext auth)
-  createTripFromTemplate: async (templateId, overrideDriverId) => {
+  // Server suy tài xế từ xe — không gửi driver
+  createTripFromTemplate: async (templateId) => {
     const { FIXED_TRIP_TEMPLATES } = await import('../constants/fixedTrips');
     const tmpl = FIXED_TRIP_TEMPLATES.find(t => t.id === templateId);
     if (!tmpl) return { success: false, error: 'Không tìm thấy mẫu chuyến' };
@@ -127,13 +127,11 @@ export const tripService = {
       tripType: 'fixed',
       status: 'confirmed',
       vehicleId: tmpl.vehicleId,
-      driverId: overrideDriverId || tmpl.driverId,
       date: today,
       departTime: tmpl.departTime,
       tripName: tmpl.tripName,
       fromLocation: tmpl.fromLocation,
       toLocation: tmpl.toLocation,
-      stops: tmpl.stops,
       passengers: [],
       kmStart: null, kmEnd: null,
       kmStartPhoto: null, kmEndPhoto: null,
@@ -167,12 +165,7 @@ export const tripService = {
   checkinTrip: async (id, { kmStart, kmStartPhoto, checkinNotes }) => {
     if (!kmStart) return { success: false, error: 'KM đầu là bắt buộc' };
 
-    // Update vehicle status to in_trip
-    const tripRes = await api.get(`/trips/${id}`);
-    if (tripRes.success) {
-      await api.put(`/vehicles/${tripRes.data.vehicleId}`, { status: 'in_trip' });
-    }
-
+    // Server tự set vehicle status = in_trip khi checkin trip
     const res = await api.put(`/trips/${id}`, {
       status: 'in_progress',
       checkinTime: localNow(),
@@ -192,11 +185,7 @@ export const tripService = {
       return { success: false, error: 'KM cuối phải lớn hơn KM đầu' };
     }
 
-    // Update vehicle status back to available
-    if (tripRes.success) {
-      await api.put(`/vehicles/${tripRes.data.vehicleId}`, { status: 'available' });
-    }
-
+    // Server tự set vehicle status = available khi checkout trip
     const res = await api.put(`/trips/${id}`, {
       status: 'completed',
       checkoutTime: localNow(),
@@ -260,7 +249,7 @@ export const tripService = {
     return trips;
   },
 
-  // Báo cáo từ server: trả { trips, summary } với km_by_vehicle, km_by_driver, totals
+  // Báo cáo từ server: trả { trips, summary } với km_by_vehicle, totals
   getTripReport: async (startDate, endDate, vehicle, driver) => {
     const res = await api.getTripReport(startDate, endDate, vehicle || null, driver || null);
     if (!res.success) return { trips: [], summary: null };
@@ -321,13 +310,6 @@ export const requestService = {
       ...data
     };
     const res = await api.post('/requests', payload);
-    if (res.success) {
-      // Notify dispatcher (stub)
-      try {
-        const { notificationService } = await import('./notificationService');
-        notificationService.notifyNewRequest(res.data);
-      } catch (e) { /* silent */ }
-    }
     return res.success ? { success: true, data: res.data } : { success: false, error: res.error };
   },
 
@@ -356,12 +338,6 @@ export const requestService = {
       status: 'rejected',
       rejectionReason: reason || 'Không phù hợp'
     });
-    if (res.success) {
-      try {
-        const { notificationService } = await import('./notificationService');
-        notificationService.notifyRequestRejected(res.data);
-      } catch (e) { /* silent */ }
-    }
     return res.success ? { success: true, data: res.data } : { success: false, error: res.error };
   },
 
@@ -431,17 +407,17 @@ export const requestService = {
 // ==================== VEHICLE METHODS ====================
 
 export const vehicleService = {
-  getVehicles: async () => {
+  getVehicles: () => withCache('c_vehicles', 30 * 60 * 1000, async () => {
     const res = await api.get('/vehicles');
     return res.success ? res.data : [];
-  },
+  }),
 
   updateVehicleStatus: async (id, status) => {
     const res = await api.put(`/vehicles/${id}`, { status });
     return res.success ? { success: true, data: res.data } : { success: false, error: res.error };
   },
 
-  getVehicleStatus: async () => {
+  getVehicleStatus: () => withCache('c_vehicle_status', 2 * 60 * 1000, async () => {
     const [vehiclesRes, tripsRes] = await Promise.all([
       api.get('/vehicles'),
       api.get('/trips')
@@ -457,5 +433,5 @@ export const vehicleService = {
       ...v,
       currentTrip: todayTrips.find(t => t.vehicleId === v.id) || null
     }));
-  }
+  }),
 };

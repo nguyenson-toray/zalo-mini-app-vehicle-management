@@ -1,6 +1,7 @@
 import { Box, Text, Button } from 'zmp-ui';
 import { COLORS } from '../constants/color';
 import StatusBadge from './StatusBadge';
+import ChatButton from './ChatButton';
 
 const RequestCard = ({
   request,
@@ -42,9 +43,14 @@ const RequestCard = ({
       {/* Header */}
       <Box style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
         <Box style={{ flex: 1 }}>
-          <Text bold style={{ fontSize: '14px', color: COLORS.TEXT, marginBottom: '2px' }}>
-            👤 {request.employeeName}
-          </Text>
+          <Box style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '2px' }}>
+            <Text bold style={{ fontSize: '14px', color: COLORS.TEXT }}>
+              👤 {request.employeeName}
+            </Text>
+            {request.zaloUserId && (
+              <ChatButton targetUserId={request.zaloUserId} variant="button" targetName={request.employeeName} />
+            )}
+          </Box>
           <Text style={{ fontSize: '12px', color: COLORS.TEXT_MUTED }}>
             🕐 {dateStr} {timeStr} • {request.passengerCount || 1} người
           </Text>

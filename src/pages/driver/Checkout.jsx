@@ -1,15 +1,17 @@
 import { useState, useEffect } from 'react';
-import { Box, Button, Input, Page, Spinner, Text, useNavigate, useParams } from 'zmp-ui';
+import { Box, Button, Checkbox, Input, Page, Spinner, Text, useNavigate, useParams, useSnackbar } from 'zmp-ui';
 import AppHeader from '../../components/AppHeader';
-import { chooseImage, getLocation, authorize } from 'zmp-sdk/apis';
+import { chooseImage, openChat } from 'zmp-sdk/apis';
 import { compressImage, uploadImageToErpNext } from '../../utils/imageUtils';
 import { tripService } from '../../services/tripService';
+import { api } from '../../services/erpnextApi';
 import { VEHICLES } from '../../constants/vehicles';
 import { COLORS } from '../../constants/color';
 
 export default function Checkout() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { openSnackbar } = useSnackbar();
 
   const [trip, setTrip] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -17,15 +19,16 @@ export default function Checkout() {
 
   const [kmEnd, setKmEnd] = useState('');
   const [kmPhoto, setKmPhoto] = useState(null);
-  const [gps, setGps] = useState(null);
-  const [gpsLoading, setGpsLoading] = useState(false);
   const [photoLoading, setPhotoLoading] = useState(false);
   const [additionalCost, setAdditionalCost] = useState('');
   const [notes, setNotes] = useState('');
   const [kmError, setKmError] = useState('');
   const [submitError, setSubmitError] = useState('');
+  const [notifyDispatcher, setNotifyDispatcher] = useState(false);
+  const [dispatcherZaloId, setDispatcherZaloId] = useState(null);
 
   useEffect(() => { loadTrip(); }, [id]);
+  useEffect(() => { api.getDispatcherZaloId().then(id => setDispatcherZaloId(id)); }, []);
 
   const loadTrip = async () => {
     const data = await tripService.getTripById(id);
@@ -52,20 +55,6 @@ export default function Checkout() {
     }
   };
 
-  const handleGetGPS = async () => {
-    setGpsLoading(true);
-    try {
-      await authorize({ scopes: ['scope.userLocation'] });
-      const { token } = await getLocation({});
-      setGps({ token, display: 'Đã lấy vị trí' });
-    } catch (err) {
-      console.warn('GPS error:', err);
-      setGps(null);
-    } finally {
-      setGpsLoading(false);
-    }
-  };
-
   const kmEndNum = parseFloat(kmEnd);
   const totalKm = trip?.kmStart && kmEnd && !isNaN(kmEndNum) ? kmEndNum - trip.kmStart : null;
 
@@ -83,13 +72,19 @@ export default function Checkout() {
     const result = await tripService.checkoutTrip(id, {
       kmEnd: kmEndNum,
       kmEndPhoto: kmPhoto,
-      endGPS: gps,
       notes,
       additionalCost: additionalCost ? parseFloat(additionalCost) : null,
     });
     setSubmitting(false);
     if (result.success) {
-      navigate('/driver');
+      if (notifyDispatcher && dispatcherZaloId) {
+        const vehicle = VEHICLES.find(v => v.id === trip.vehicleId);
+        const totalKmMsg = trip.kmStart ? `, tổng ${(kmEndNum - trip.kmStart).toLocaleString('vi-VN')} km` : '';
+        const msg = `Xin chào, tôi đã hoàn thành chuyến ${trip.tripName || (trip.fromLocation + ' → ' + trip.toLocation)}, xe ${vehicle?.name || ''} ${vehicle?.plate || ''}${totalKmMsg}.`;
+        try { await openChat({ type: 'user', id: String(dispatcherZaloId), message: msg }); } catch (_) {}
+      }
+      openSnackbar({ text: '🏁 Hoàn thành chuyến!', type: 'success', duration: 1500 });
+      setTimeout(() => navigate('/driver'), 1000);
     } else {
       setSubmitError(result.error || 'Có lỗi xảy ra');
     }
@@ -183,33 +178,6 @@ export default function Checkout() {
           </Button>
         </Box>
 
-        {/* GPS — optional */}
-        <Box style={{ background: 'white', borderRadius: 14, padding: 14, boxShadow: COLORS.SHADOW_CARD }}>
-          <Box style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <Text bold style={{ fontSize: 14, color: COLORS.TEXT }}>📍 Vị trí kết thúc</Text>
-            <Text style={{ fontSize: 11, color: COLORS.TEXT_MUTED }}>Không bắt buộc</Text>
-          </Box>
-          {gps && (
-            <Box style={{ background: COLORS.BG_SUCCESS, borderRadius: 8, padding: '6px 10px', marginBottom: 8 }}>
-              <Text style={{ fontSize: 12, color: COLORS.SUCCESS }}>
-                ✅ {gps.display || 'Đã lấy vị trí'}
-              </Text>
-            </Box>
-          )}
-          <Button
-            onClick={handleGetGPS} disabled={gpsLoading}
-            style={{
-              width: '100%', height: 42,
-              background: gps ? COLORS.BG_SUCCESS : COLORS.BG_MUTED,
-              color: gps ? COLORS.SUCCESS : COLORS.TEXT_SECONDARY,
-              border: `1.5px solid ${gps ? COLORS.SUCCESS : COLORS.BORDER}`,
-              borderRadius: 10, fontSize: 13,
-            }}
-          >
-            {gpsLoading ? '⏳ Đang lấy...' : gps ? '📍 Cập nhật vị trí' : '📍 Lấy vị trí kết thúc'}
-          </Button>
-        </Box>
-
         {/* Additional info — compact 2 fields */}
         <Box style={{ background: 'white', borderRadius: 14, padding: 14, boxShadow: COLORS.SHADOW_CARD }}>
           <Box style={{ marginBottom: 10 }}>
@@ -234,6 +202,16 @@ export default function Checkout() {
               outline: 'none', resize: 'none', boxSizing: 'border-box',
               fontFamily: 'inherit', color: COLORS.TEXT,
             }}
+          />
+        </Box>
+
+        {/* Notify dispatcher checkbox */}
+        <Box style={{ background: 'white', borderRadius: 14, padding: '10px 14px', boxShadow: COLORS.SHADOW_CARD }}>
+          <Checkbox
+            value="notify"
+            checked={notifyDispatcher}
+            onChange={e => setNotifyDispatcher(e.target.checked)}
+            label="📩 Nhắn tin cho điều hành đã hoàn thành chuyến"
           />
         </Box>
 

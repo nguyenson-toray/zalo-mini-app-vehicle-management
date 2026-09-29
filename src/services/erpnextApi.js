@@ -8,7 +8,11 @@
 
 // ─── CONFIG ──────────────────────────────────────────────────────────────────
 
-import { BASE_METHOD as BASE, erpHeaders as headers } from './erpnextConfig';
+import { ERP_URL, BASE_METHOD as BASE, erpHeaders as headers } from './erpnextConfig';
+import { withCache } from '../utils/cache';
+
+const HOUR = 60 * 60 * 1000;
+const MIN = 60 * 1000;
 
 // ─── FIELD NAME MAPPING ──────────────────────────────────────────────────────
 // Zalo Mini App dùng camelCase, ERPNext dùng snake_case
@@ -35,7 +39,6 @@ const CAMEL_TO_SNAKE = {
   checkoutNotes:   'checkout_notes',
   checkinTime:     'checkin_time',
   checkoutTime:    'checkout_time',
-  confirmedAt:     'confirmed_at',
   cancelledReason: 'cancelled_reason',
   employeeName:    'employee_name',
   employeeId:      'employee_id_display',
@@ -53,6 +56,11 @@ const CAMEL_TO_SNAKE = {
   vehicleName:     'vehicle_name',
   driverName:      'driver_name',
   licensePlate:    'license_plate',
+  driverPhone:     'driver_phone',
+  driverZaloUserId: 'driver_zalo_user_id',
+  driverZaloIdByOa: 'driver_zalo_id_by_oa',
+  // Trip purpose (aggregated from requests)
+  purpose:         'purpose',
   // Passenger child table fields
   passengerName:   'passenger_name',
   requestId:       'request_id',
@@ -119,7 +127,7 @@ const convertToCamel = (obj) => {
 
 // MySQL datetime: strip milliseconds and Z suffix → "YYYY-MM-DD HH:MM:SS"
 const DATETIME_FIELDS = new Set([
-  'checkin_time', 'checkout_time', 'confirmed_at',
+  'checkin_time', 'checkout_time',
   'request_time', 'return_time', 'submit_time',
 ]);
 
@@ -143,7 +151,7 @@ export const localNow = () => {
 };
 
 // Derived fields that must be stripped before sending to server
-const STRIP_FIELDS = new Set(['totalKm', 'total_km', 'confirmedAt', 'confirmed_at']);
+const STRIP_FIELDS = new Set(['totalKm', 'total_km']);
 const stripDerived = (obj) => {
   const result = { ...obj };
   for (const f of STRIP_FIELDS) delete result[f];
@@ -192,6 +200,11 @@ const callMethod = async (method, params = {}, body = null, httpMethod = 'GET') 
 
     const res = await fetch(url.toString(), options);
     const json = await res.json();
+
+    if (res.status === 429) {
+      const retryAfter = res.headers.get('Retry-After');
+      return { success: false, error: `Quá nhiều yêu cầu, vui lòng thử lại sau ${retryAfter || 60} giây` };
+    }
 
     if (!res.ok) {
       console.error(`[erpnextApi] ${method} failed:`, json);
@@ -297,11 +310,137 @@ export const api = {
   getRequests: (status) =>
     callMethod('get_requests', status ? { status } : {}),
 
-  // Send email notification via ERPNext (uses server's configured email account)
-  sendEmail: ({ recipients, subject, message }) =>
-    callMethod('send_email_notification', {}, {
-      recipients: Array.isArray(recipients) ? recipients.join(',') : recipients,
-      subject,
-      message,
-    }, 'POST'),
+  // Custom API: get_user_by_zalo_id (không dùng REST để tránh Error Log khi chưa map)
+  getUserByZaloId: (zaloId) => {
+    if (!zaloId) return Promise.resolve(null);
+    return withCache(`c_user_${zaloId}`, 5 * MIN, async () => {
+      const res = await callMethod('get_user_by_zalo_id', { zalo_user_id: zaloId });
+      return res.success && res.data ? res.data : null;
+    });
+  },
+
+  // Frappe REST: POST /api/resource/TIQN Zalo Role Map
+  createZaloRoleMap: async (zaloId, displayName) => {
+    try {
+      const url = `${ERP_URL}/api/resource/TIQN Zalo Role Map`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({
+          name: zaloId,
+          zalo_user_id: zaloId,
+          display_name: displayName || '',
+          full_name: displayName || '',
+        }),
+      });
+      const json = await res.json();
+      return res.ok;
+    } catch (err) {
+      console.warn('createZaloRoleMap error:', err);
+      return false;
+    }
+  },
+
+  // Frappe REST: PUT /api/resource/TIQN Zalo Role Map/:zaloId
+  updateZaloRoleMap: async (zaloId, fields) => {
+    try {
+      const url = `${ERP_URL}/api/resource/TIQN Zalo Role Map/${zaloId}`;
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers: headers(),
+        body: JSON.stringify(fields),
+      });
+      const json = await res.json();
+      return res.ok;
+    } catch (err) {
+      console.warn('updateZaloRoleMap error:', err);
+      return false;
+    }
+  },
+
+  // Gửi phone token + accessToken lên server để decode SĐT
+  // Server gọi https://graph.zalo.me/v2.0/me/info với secret_key
+  // POST decode_phone_token — truyền zalo_user_id để server lưu phone trực tiếp
+  decodePhoneToken: async (phoneToken, accessToken, zaloUserId) => {
+    try {
+      const res = await callMethod('decode_phone_token', {}, {
+        phone_token: phoneToken,
+        access_token: typeof accessToken === 'string' ? accessToken : accessToken?.token || accessToken,
+        ...(zaloUserId ? { zalo_user_id: zaloUserId } : {}),
+      }, 'POST');
+      if (res.success && res.data?.phone_local) return res.data.phone_local;
+      if (res.success && res.data?.phone) return res.data.phone;
+      if (res.success && typeof res.data === 'string') return res.data;
+      console.warn('[decodePhone] No phone in response:', res.data, res.error);
+      return null;
+    } catch (err) {
+      console.warn('[decodePhone] Error:', err);
+      return null;
+    }
+  },
+
+  // Lấy tất cả Zalo Role Map records (dispatcher, driver, ...)
+  getZaloRoleMap: () => withCache('c_role_map', 10 * MIN, async () => {
+    try {
+      const url = new URL(`${ERP_URL}/api/resource/TIQN Zalo Role Map`);
+      url.searchParams.set('fields', '["name","zalo_user_id","id_by_oa","role","vehicle"]');
+      url.searchParams.set('limit_page_length', '100');
+      const res = await fetch(url.toString(), { headers: headers() });
+      const text = await res.text();
+      if (res.ok) {
+        const allIds = [...text.matchAll(/"name"\s*:\s*"(\d+)"/g)].map(m => m[1]);
+        const json = JSON.parse(text);
+        if (json.data) {
+          return json.data.map((item, i) => ({
+            ...item,
+            name: allIds[i] || (item.zalo_user_id ? String(item.zalo_user_id) : String(item.name)),
+          }));
+        }
+      }
+      return [];
+    } catch (err) {
+      console.warn('getZaloRoleMap error:', err);
+      return [];
+    }
+  }),
+
+  // Lấy id_by_oa của dispatcher — CHỈ trả id_by_oa, không fallback về zalo_user_id
+  // (zalo_user_id là app-scoped, openChat không dùng được)
+  getDispatcherZaloId: () => withCache('c_dispatcher_id', HOUR, async () => {
+    try {
+      const url = new URL(`${ERP_URL}/api/resource/TIQN Zalo Role Map`);
+      url.searchParams.set('filters', '[["role","=","dispatcher"]]');
+      url.searchParams.set('fields', '["id_by_oa"]');
+      url.searchParams.set('limit_page_length', '1');
+      const res = await fetch(url.toString(), { headers: headers() });
+      const text = await res.text();
+      if (res.ok) {
+        const matchOA = text.match(/"id_by_oa"\s*:\s*"([^"]+)"/);
+        if (matchOA) return matchOA[1];
+      }
+      return null;
+    } catch (err) {
+      console.warn('getDispatcherZaloId error:', err);
+      return null;
+    }
+  }),
+
+  // Lấy id_by_oa của tài xế — driverId giờ chính là Zalo user ID (docname của Role Map)
+  getDriverZaloId: (driverId) => withCache(`c_drv_zalo_${driverId}`, HOUR, async () => {
+    try {
+      const url = new URL(`${ERP_URL}/api/resource/TIQN Zalo Role Map/${driverId}`);
+      url.searchParams.set('fields', '["id_by_oa"]');
+      const res = await fetch(url.toString(), { headers: headers() });
+      const text = await res.text();
+      if (res.ok) {
+        const matchOA = text.match(/"id_by_oa"\s*:\s*"([^"]+)"/);
+        if (matchOA) return matchOA[1];
+      }
+      return null;
+    } catch (err) {
+      console.warn('getDriverZaloId error:', err);
+      return null;
+    }
+  }),
+
 };

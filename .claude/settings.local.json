@@ -16,7 +16,23 @@
       "Bash(npx tsc:*)",
       "Bash(npm run:*)",
       "Bash(npx zmp:*)",
-      "Read(//c/Users/son.nt/.claude/projects/d--03-Dev-01-Project-07-Zalo-Mini-App-Vehicle-Management-vehicle-management/10178e54-c4c1-4653-9711-8e53ad513f8c/subagents/**)"
+      "Read(//c/Users/son.nt/.claude/projects/d--03-Dev-01-Project-07-Zalo-Mini-App-Vehicle-Management-vehicle-management/10178e54-c4c1-4653-9711-8e53ad513f8c/subagents/**)",
+      "WebFetch(domain:docs.zaloplatforms.com)",
+      "WebFetch(domain:mini.zalo.me)",
+      "WebFetch(domain:miniapp.zaloplatforms.com)",
+      "WebSearch",
+      "WebFetch(domain:developers.zalo.me)",
+      "WebFetch(domain:stc-zmp.zadn.vn)",
+      "WebFetch(domain:github.com)",
+      "Bash(node -e \"console.log\\('Original:', '3368637342326461234'\\); console.log\\('As number:', Number\\('3368637342326461234'\\)\\); console.log\\('Back to string:', String\\(Number\\('3368637342326461234'\\)\\)\\); console.log\\('Match:', '3368637342326461234' === String\\(Number\\('3368637342326461234'\\)\\)\\)\")",
+      "Bash(rm src/pages/manager/ManagerDashboard.jsx src/pages/manager/CreateTrip.jsx src/pages/manager/TripDetail.jsx src/utils/dateUtils.js src/utils/formatUtils.js src/components/VehicleSelect.jsx src/components/LoadingSpinner.jsx)",
+      "Bash(rmdir src/pages/manager)",
+      "mcp__claude_ai_Claude_Docs__guide",
+      "mcp__claude_ai_Claude_Docs__read",
+      "Bash(node -c src/services/erpnextApi.js)",
+      "Bash(node -c src/services/authService.js)",
+      "Bash(node -c src/pages/index.jsx)",
+      "Bash(node -c \"d:/03.Dev/01.Project/07.Zalo Mini App/Vehicle Management/vehicle-management/src/services/erpnextApi.js\")"
     ]
   }
 }

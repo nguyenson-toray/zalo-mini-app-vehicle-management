@@ -9,6 +9,7 @@
  */
 
 import { ERP_URL, BASE_METHOD, erpHeaders } from './erpnextConfig';
+import { withCache } from '../utils/cache';
 
 const AUTH_KEY      = 'vehicle_mgmt_auth';
 const REQUESTER_KEY = 'vehicle_mgmt_requester'; // lưu thông tin requester đã nhập
@@ -37,35 +38,16 @@ export const authService = {
 
   // ── Driver ────────────────────────────────────────────────────────────────
 
-  /** Lấy danh sách tài xế từ ERPNext (không kèm password) */
-  getDriverList: async () => {
+  /** Lấy danh sách tài xế từ server (get_drivers — shape không đổi) */
+  getDriverList: () => withCache('c_driver_list', 30 * 60 * 1000, async () => {
     const res = await erpCall('get_drivers', null, 'GET');
     if (!res.success || !Array.isArray(res.data)) return [];
-    // ERPNext trả snake_case — normalize để UI dùng nhất quán
     return res.data.map(d => ({
       ...d,
       driverName: d.driver_name || d.driverName || '',
       assignedVehicleName: d.assigned_vehicle_name || d.assignedVehicleName || '',
     }));
-  },
-
-  /** Xác thực tài xế: name là ERPNext docname (TIQN-DRV-xxx) */
-  loginAsDriver: async (driverDocName, password) => {
-    const res = await erpCall('verify_driver_login', { driver_name: driverDocName, password });
-    if (!res.success) return { success: false, error: 'Sai mật khẩu hoặc tài xế không tồn tại' };
-
-    const d = res.data;
-    const user = {
-      role: 'driver',
-      name: d.driver_name,
-      driverId: d.name,           // ERPNext docname, dùng để query trips
-      vehicleId: d.assigned_vehicle,
-      phone: d.phone || '',
-      loginTime: new Date().toISOString(),
-    };
-    localStorage.setItem(AUTH_KEY, JSON.stringify(user));
-    return { success: true, user };
-  },
+  }),
 
   // ── Requester ─────────────────────────────────────────────────────────────
 
@@ -131,6 +113,50 @@ export const authService = {
   getCurrentUser: () => {
     const data = localStorage.getItem(AUTH_KEY);
     return data ? JSON.parse(data) : null;
+  },
+
+  /** Auto-login: dùng data từ TIQN Zalo Role Map để tạo session.
+   *  Sau khi server bỏ TIQN Driver, tài xế = Zalo user có role=driver.
+   *  driverId chính là Zalo user ID (docname của Role Map). */
+  loginFromZaloRoleMap: (roleMapData, zaloId) => {
+    const role = roleMapData.role;
+    const displayName = roleMapData.display_name || roleMapData.displayName || roleMapData.full_name || '';
+    const phone = roleMapData.phone || '';
+    const avatar = roleMapData.avatar || '';
+    const idByOa = roleMapData.id_by_oa || roleMapData.idByOa || '';
+    const base = { zaloUserId: zaloId, phone, avatar, idByOa, loginTime: new Date().toISOString() };
+    let user;
+    if (role === 'driver') {
+      // driverId = zaloId (tài xế IS tài khoản Zalo, docname = Zalo user ID)
+      user = {
+        ...base, role: 'driver',
+        name: displayName || roleMapData.driver_name || roleMapData.driverName || '',
+        driverId: zaloId,
+        vehicleId: roleMapData.vehicleId || roleMapData.vehicle || roleMapData.assigned_vehicle || '',
+        vehicleName: roleMapData.vehicleName || roleMapData.vehicle_name || '',
+        licensePlate: roleMapData.licensePlate || roleMapData.license_plate || '',
+        isLeader: !!(roleMapData.is_leader || roleMapData.isLeader),
+      };
+    } else if (role === 'dispatcher') {
+      user = { ...base, role: 'dispatcher', name: displayName || 'Điều hành' };
+    } else {
+      user = {
+        ...base, role: 'requester',
+        name: displayName || roleMapData.employee_name || roleMapData.employeeName || '',
+        employeeId: roleMapData.employee_id || roleMapData.employeeId || zaloId,
+      };
+    }
+    localStorage.setItem(AUTH_KEY, JSON.stringify(user));
+    return { success: true, user };
+  },
+
+  /** Lưu Zalo user ID vào profile hiện tại */
+  setZaloUserId: (zaloId) => {
+    const data = localStorage.getItem(AUTH_KEY);
+    if (!data) return;
+    const user = JSON.parse(data);
+    user.zaloUserId = zaloId;
+    localStorage.setItem(AUTH_KEY, JSON.stringify(user));
   },
 
   logout: () => {

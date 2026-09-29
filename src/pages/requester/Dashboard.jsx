@@ -1,11 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Box, Button, Icon, Page, Spinner, Text, Input, useNavigate, useSnackbar } from 'zmp-ui';
+import { Box, Button, Icon, Page, Text, Input, useNavigate, useSnackbar } from 'zmp-ui';
 import AppHeader from '../../components/AppHeader';
-import NotificationBell from '../../components/NotificationBell';
 import StatusBadge from '../../components/StatusBadge';
+import { SkeletonList } from '../../components/Skeleton';
+import EmptyState from '../../components/EmptyState';
+import PullToRefresh from '../../components/PullToRefresh';
 import { authService } from '../../services/authService';
 import { requestService } from '../../services/tripService';
 import { COLORS } from '../../constants/color';
+import RegisterButton from '../../components/RegisterButton';
+import useZaloId from '../../hooks/useZaloId';
 
 const fmtTime = (iso) =>
   iso ? new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -21,11 +25,11 @@ export default function RequesterDashboard() {
   const navigate = useNavigate();
   const { openSnackbar } = useSnackbar();
   const user = authService.getCurrentUser();
+  const zaloUserId = useZaloId();
 
   const [selectedDate, setSelectedDate] = useState(toDateStr(new Date()));
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
-
   useEffect(() => {
     if (!user) { navigate('/'); return; }
     loadRequests();
@@ -61,10 +65,15 @@ export default function RequesterDashboard() {
         subtitle="QUẢN LÝ XE - TIQN"
         userName={user?.name || 'Nhân viên'}
         roleLabel="Nhân viên"
-        rightContent={<NotificationBell role="requester" userId={user?.employeeId} />}
+        userId={zaloUserId}
+        userPhone={user?.phone}
+        userAvatar={user?.avatar}
+        onCopyId={() => openSnackbar({ text: 'Đã copy ID!', type: 'success', duration: 1500 })}
       />
 
+      <PullToRefresh onRefresh={loadRequests}>
       <Box style={{ padding: '12px 16px', paddingBottom: 80 }}>
+        <RegisterButton onDone={loadRequests} />
         {/* Date picker */}
         <Input
           type="date"
@@ -75,16 +84,9 @@ export default function RequesterDashboard() {
 
         {/* Request list */}
         {loading ? (
-          <Box style={{ textAlign: 'center', padding: '40px 0' }}>
-            <Spinner />
-          </Box>
+          <SkeletonList count={3} lines={2} />
         ) : filtered.length === 0 ? (
-          <Box style={{ textAlign: 'center', padding: '48px 20px' }}>
-            <Text style={{ fontSize: 40, marginBottom: 8 }}>📭</Text>
-            <Text style={{ color: COLORS.TEXT_SECONDARY, fontSize: 14 }}>
-              Không có yêu cầu nào trong ngày này
-            </Text>
-          </Box>
+          <EmptyState type="noRequests" subtitle="Không có yêu cầu nào trong ngày này" />
         ) : (
           filtered.map(req => (
             <Box
@@ -151,11 +153,10 @@ export default function RequesterDashboard() {
           ))
         )}
       </Box>
+      </PullToRefresh>
 
       {/* Floating add button */}
-      <Box
-        // onClick={() => navigate('/requester/request')}
-        style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '12px 16px', background: 'white', boxShadow: '0 -2px 12px rgba(0,0,0,0.1)' }}>
+      <Box style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '12px 16px', background: 'white', boxShadow: '0 -2px 12px rgba(0,0,0,0.1)' }}>
         <Button
           onClick={() => navigate('/requester/request')}
           style={{ width: '100%', height: '50px', background: COLORS.PRIMARY, color: 'white', borderRadius: 12, fontSize: '16px', fontWeight: 700, }}
