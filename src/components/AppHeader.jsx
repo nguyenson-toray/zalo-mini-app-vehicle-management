@@ -1,5 +1,27 @@
+import { useState } from 'react';
 import { Header, Box, Text } from 'zmp-ui';
 import { COLORS } from '../constants/color';
+
+const avatarStyle = { width: 32, height: 32, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.4)', flexShrink: 0, objectFit: 'cover' };
+const initialsStyle = { ...avatarStyle, objectFit: undefined, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.25)', fontSize: 13, fontWeight: 700, color: '#fff' };
+
+function AvatarWithFallback({ src, fallbackSrc, initials }) {
+  const [stage, setStage] = useState(0); // 0=primary, 1=fallback, 2=initials
+  const currentSrc = stage === 0 ? src : stage === 1 ? fallbackSrc : null;
+
+  if (!currentSrc || stage >= 2) {
+    if (!initials) return null;
+    return <div style={initialsStyle}>{initials}</div>;
+  }
+  return (
+    <img
+      src={currentSrc}
+      alt=""
+      style={avatarStyle}
+      onError={() => setStage(s => s + 1)}
+    />
+  );
+}
 
 /**
  * AppHeader — wrapper around ZaUI Header.
@@ -11,7 +33,7 @@ import { COLORS } from '../constants/color';
  * Sub-page mode (onBack provided):
  *   Fixed bar: back + title
  */
-export default function AppHeader({ gradient, title, subtitle, onBack, rightContent, userName, roleLabel, userId, userPhone, userAvatar, onCopyId, children, inlineChildren = true }) {
+export default function AppHeader({ gradient, title, subtitle, onBack, rightContent, userName, roleLabel, userId, userPhone, userAvatar, userZaloAvatar, userInitials, userEmployee, onCopyId, children, inlineChildren = true }) {
   const bg = gradient || COLORS.HEADER_GRADIENT;
   const isDashboard = !!subtitle;
   const hasHero = isDashboard || children;
@@ -47,12 +69,11 @@ export default function AppHeader({ gradient, title, subtitle, onBack, rightCont
           {isDashboard && (userName || roleLabel) && (
             <Box>
               <Box style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {userAvatar && (
-                  <img
+                {(userAvatar || userZaloAvatar || userInitials) && (
+                  <AvatarWithFallback
                     src={userAvatar}
-                    alt=""
-                    style={{ width: 32, height: 32, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.4)', flexShrink: 0, objectFit: 'cover' }}
-                    onError={e => { e.target.style.display = 'none'; }}
+                    fallbackSrc={userZaloAvatar}
+                    initials={userInitials}
                   />
                 )}
                 <Text bold style={{ color: COLORS.TEXT_WHITE, fontSize: 15, flexShrink: 0 }}>
@@ -68,7 +89,7 @@ export default function AppHeader({ gradient, title, subtitle, onBack, rightCont
                 )}
                 {inlineChildren && children && <Box style={{ flex: 1, minWidth: 0 }}>{children}</Box>}
               </Box>
-              {(userId || userPhone) && (
+              {(userId || userPhone || userEmployee) && (
                 <Box style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, flexWrap: 'wrap' }}>
                   {userPhone && (
                     <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 11 }}>
@@ -101,6 +122,11 @@ export default function AppHeader({ gradient, title, subtitle, onBack, rightCont
                       </Text>
                       <Text style={{ fontSize: 11, opacity: 0.5 }}>📋</Text>
                     </Box>
+                  )}
+                  {userEmployee && (
+                    <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 11 }}>
+                      🪪 {userEmployee}
+                    </Text>
                   )}
                 </Box>
               )}

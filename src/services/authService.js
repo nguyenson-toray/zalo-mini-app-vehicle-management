@@ -122,15 +122,23 @@ export const authService = {
     const role = roleMapData.role;
     const displayName = roleMapData.display_name || roleMapData.displayName || roleMapData.full_name || '';
     const phone = roleMapData.phone || '';
-    const avatar = roleMapData.avatar || '';
+    // Ảnh đại diện: avatar_url (ảnh NV từ ERP) → zalo_avatar → trống
+    const avatarUrl = roleMapData.avatar_url || roleMapData.avatarUrl || null;
+    const zaloAvatar = roleMapData.zalo_avatar || roleMapData.zaloAvatar || roleMapData.avatar || null;
+    const avatar = avatarUrl || zaloAvatar || '';
+    const initials = roleMapData.initials || null;
     const idByOa = roleMapData.id_by_oa || roleMapData.idByOa || '';
-    const base = { zaloUserId: zaloId, phone, avatar, idByOa, loginTime: new Date().toISOString() };
+    const dispatcherZaloId = roleMapData.dispatcher_zalo_id || roleMapData.dispatcherZaloId || null;
+    const dispatcherName = roleMapData.dispatcher_name || roleMapData.dispatcherName || null;
+    const allowUnmatchedRequests = roleMapData.allow_unmatched_requests ?? roleMapData.allowUnmatchedRequests ?? true;
+    const base = { zaloUserId: zaloId, phone, avatar, avatarUrl, zaloAvatar, initials, idByOa, dispatcherZaloId, dispatcherName, allowUnmatchedRequests, loginTime: new Date().toISOString() };
     let user;
     if (role === 'driver') {
       // driverId = zaloId (tài xế IS tài khoản Zalo, docname = Zalo user ID)
+      const driverEmpName = roleMapData.employee_name || roleMapData.employeeName || '';
       user = {
         ...base, role: 'driver',
-        name: displayName || roleMapData.driver_name || roleMapData.driverName || '',
+        name: driverEmpName || displayName || roleMapData.driver_name || roleMapData.driverName || '',
         driverId: zaloId,
         vehicleId: roleMapData.vehicleId || roleMapData.vehicle || roleMapData.assigned_vehicle || '',
         vehicleName: roleMapData.vehicleName || roleMapData.vehicle_name || '',
@@ -140,10 +148,18 @@ export const authService = {
     } else if (role === 'dispatcher') {
       user = { ...base, role: 'dispatcher', name: displayName || 'Điều hành' };
     } else {
+      // employee = mã NV mới (TIQN-1405), employee_name = tên NV theo HR
+      // employee_id = field cũ, giữ tương thích
+      const empCode = roleMapData.employee || null;
+      const empName = roleMapData.employee_name || roleMapData.employeeName || '';
+      // Ưu tiên tên NV từ HR khi đã khớp, fallback về display_name (Zalo/quản lý đặt)
       user = {
         ...base, role: 'requester',
-        name: displayName || roleMapData.employee_name || roleMapData.employeeName || '',
-        employeeId: roleMapData.employee_id || roleMapData.employeeId || zaloId,
+        name: (empCode ? empName : '') || displayName || empName || '',
+        employee: empCode,
+        employeeName: empName,
+        employeeStatus: roleMapData.employee_status || roleMapData.employeeStatus || null,
+        employeeId: empCode || roleMapData.employee_id || roleMapData.employeeId || zaloId,
       };
     }
     localStorage.setItem(AUTH_KEY, JSON.stringify(user));

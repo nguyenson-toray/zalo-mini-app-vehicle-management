@@ -4,7 +4,7 @@ import AppHeader from '../../components/AppHeader';
 import { chooseImage, openChat } from 'zmp-sdk/apis';
 import { compressImage, uploadImageToErpNext } from '../../utils/imageUtils';
 import { tripService } from '../../services/tripService';
-import { api } from '../../services/erpnextApi';
+import { authService } from '../../services/authService';
 import { VEHICLES } from '../../constants/vehicles';
 import { COLORS } from '../../constants/color';
 
@@ -12,10 +12,10 @@ export default function Checkin() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { openSnackbar } = useSnackbar();
+  const dispatcherZaloId = authService.getCurrentUser()?.dispatcherZaloId || null;
 
   const [trip, setTrip] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [dispatcherZaloId, setDispatcherZaloId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [kmStart, setKmStart] = useState('');
   const [kmAutoFilled, setKmAutoFilled] = useState(false); // flag: KM filled from prev trip
@@ -29,7 +29,6 @@ export default function Checkin() {
   const [blockingTrip, setBlockingTrip] = useState(null);
 
   useEffect(() => { loadTrip(); }, [id]);
-  useEffect(() => { api.getDispatcherZaloId().then(id => setDispatcherZaloId(id)); }, []);
 
   const loadTrip = async () => {
     const data = await tripService.getTripById(id);

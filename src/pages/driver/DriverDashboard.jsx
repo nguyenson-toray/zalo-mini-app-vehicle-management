@@ -11,6 +11,7 @@ import { VEHICLES } from '../../constants/vehicles';
 import TripCard from '../../components/TripCard';
 import { COLORS } from '../../constants/color';
 import RegisterButton from '../../components/RegisterButton';
+import LegalLinks from '../../components/LegalLinks';
 import useZaloId from '../../hooks/useZaloId';
 
 const { Tab } = Tabs;
@@ -74,6 +75,7 @@ export default function DriverDashboard() {
   const tripListContent = (
     <PullToRefresh onRefresh={loadData}>
     <Box style={{ padding: '12px 16px' }}>
+      <LegalLinks />
       <RegisterButton onDone={loadData} />
       {/* All done banner */}
       {allDone && totalKmToday > 0 && (
@@ -153,7 +155,10 @@ export default function DriverDashboard() {
         roleLabel={isLeader ? 'Tài xế trưởng' : 'Tài xế'}
         userId={zaloUserId}
         userPhone={user?.phone}
-        userAvatar={user?.avatar}
+        userAvatar={user?.avatarUrl || user?.avatar}
+        userZaloAvatar={user?.zaloAvatar}
+        userInitials={user?.initials}
+        userEmployee={user?.employee}
         onCopyId={() => openSnackbar({ text: 'Đã copy ID!', type: 'success', duration: 1500 })}
         inlineChildren={false}
       >

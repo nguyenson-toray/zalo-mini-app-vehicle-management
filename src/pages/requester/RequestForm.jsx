@@ -4,7 +4,6 @@ import { openChat } from 'zmp-sdk/apis';
 import AppHeader from '../../components/AppHeader';
 import { authService } from '../../services/authService';
 import { requestService } from '../../services/tripService';
-import { api } from '../../services/erpnextApi';
 import { COLORS } from '../../constants/color';
 
 const getPlus30Min = () => {
@@ -24,6 +23,8 @@ export default function RequestForm() {
 
   const { date: defaultDate, time: defaultTime } = getPlus30Min();
 
+  // Nhân viên: nếu đã khớp từ sync_zalo_profile → khoá ô
+  const hasEmployee = !!(user?.employee);
   const [form, setForm] = useState({
     departDate: defaultDate,
     departTime: defaultTime,
@@ -33,18 +34,19 @@ export default function RequestForm() {
     purpose: '',
     passengerCount: 1,
     notes: '',
+    employeeName: user?.employeeName || user?.name || '',
   });
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState({});
   const [showSuccess, setShowSuccess] = useState(false);
-  const [dispatcherZaloId, setDispatcherZaloId] = useState(null);
+  // dispatcher_zalo_id từ sync_zalo_profile — null thì ẩn nút chat
+  const dispatcherZaloId = user?.dispatcherZaloId || null;
   const [notifyDispatcher, setNotifyDispatcher] = useState(false);
 
   useEffect(() => {
     if (!user) { navigate('/'); return; }
     if (isEdit) loadRequest();
-    api.getDispatcherZaloId().then(id => setDispatcherZaloId(id));
   }, [id]);
 
   const loadRequest = async () => {
@@ -77,6 +79,7 @@ export default function RequestForm() {
 
   const validate = () => {
     const e = {};
+    if (!hasEmployee && !form.employeeName.trim()) e.employeeName = 'Vui lòng nhập tên';
     if (!form.toLocation.trim()) e.toLocation = 'Vui lòng nhập địa điểm đến';
     if (!form.purpose.trim()) e.purpose = 'Vui lòng nhập mục đích';
     if (form.returnTime && form.returnTime <= form.departTime) {
@@ -85,15 +88,19 @@ export default function RequestForm() {
     return e;
   };
 
+  const chatMessage = `Xin chào, tôi là ${user?.name || ''} vừa gửi yêu cầu xe:\n- Ngày: ${form.departDate} lúc ${form.departTime}\n- Từ: ${form.fromLocation} → ${form.toLocation}\n- Mục đích: ${form.purpose}\nNhờ điều hành xếp xe giúp. Cảm ơn!`;
+
   const handleSubmit = async () => {
     const e = validate();
     if (Object.keys(e).length > 0) { setErrors(e); return; }
     setSubmitting(true);
 
     const requestTime = `${form.departDate}T${form.departTime}:00`;
+    // employee = mã NV mới (TIQN-1405) từ sync_zalo_profile, dùng cho employee_id_display
+    // Nếu chưa khớp NV: dùng employeeId cũ (zaloUserId) hoặc form nhập tay
     const payload = {
-      employeeId: user?.employeeId || user?.zaloUserId || '',
-      employeeName: user?.name || 'Nhân viên',
+      employeeId: user?.employee || user?.employeeId || user?.zaloUserId || '',
+      employeeName: hasEmployee ? (user.employeeName || user.name) : (form.employeeName || user?.name || ''),
       zaloUserId: user?.zaloUserId || null,
       requestTime,
       returnTime: form.returnTime ? `${form.departDate}T${form.returnTime}:00` : null,
@@ -119,12 +126,14 @@ export default function RequestForm() {
         }
         setShowSuccess(true);
       }
+    } else if (result.blocked) {
+      // NV bị chặn giữa phiên (403) → quay về trang chính để hiện màn blocked
+      openSnackbar({ text: result.message || 'Tài khoản không còn hiệu lực', type: 'error', duration: 3000 });
+      navigate('/');
     } else {
       openSnackbar({ text: result.error || 'Có lỗi xảy ra', type: 'error', duration: 3000 });
     }
   };
-
-  const chatMessage = `Xin chào, tôi là ${user?.name || ''} vừa gửi yêu cầu xe:\n- Ngày: ${form.departDate} lúc ${form.departTime}\n- Từ: ${form.fromLocation} → ${form.toLocation}\n- Mục đích: ${form.purpose}\nNhờ điều hành xếp xe giúp. Cảm ơn!`;
 
   if (showSuccess) return (
     <Page>
@@ -166,6 +175,36 @@ export default function RequestForm() {
       />
 
       <Box style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '12px', paddingBottom: '80px' }}>
+
+        {/* Thông tin nhân viên */}
+        <Box style={{ background: 'white', borderRadius: '12px', padding: '14px', boxShadow: '0 1px 6px rgba(0,0,0,0.07)' }}>
+          <Text bold style={{ fontSize: '14px', color: '#141415', marginBottom: '12px' }}>👤 Người yêu cầu</Text>
+          {hasEmployee ? (
+            <>
+              <Box style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+                <Box style={{ flex: 1 }}>
+                  <Text style={{ fontSize: '12px', color: '#767A7F', marginBottom: '4px' }}>Mã nhân viên</Text>
+                  <Box style={{ padding: '10px 12px', borderRadius: '10px', background: '#F4F5F6', border: '1.5px solid #e0e0e0' }}>
+                    <Text style={{ fontSize: '14px', color: '#333' }}>{user.employee}</Text>
+                  </Box>
+                </Box>
+                <Box style={{ flex: 2 }}>
+                  <Text style={{ fontSize: '12px', color: '#767A7F', marginBottom: '4px' }}>Tên nhân viên</Text>
+                  <Box style={{ padding: '10px 12px', borderRadius: '10px', background: '#F4F5F6', border: '1.5px solid #e0e0e0' }}>
+                    <Text style={{ fontSize: '14px', color: '#333' }}>{user.employeeName || user.name}</Text>
+                  </Box>
+                </Box>
+              </Box>
+            </>
+          ) : (
+            <Input
+              label="Tên người yêu cầu *"
+              placeholder="Nhập họ tên"
+              value={form.employeeName}
+              onChange={e => setField('employeeName', e.target.value)}
+            />
+          )}
+        </Box>
 
         {/* Time */}
         <Box style={{ background: 'white', borderRadius: '12px', padding: '14px', boxShadow: '0 1px 6px rgba(0,0,0,0.07)' }}>

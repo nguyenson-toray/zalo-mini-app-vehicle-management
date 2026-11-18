@@ -9,6 +9,7 @@ import { authService } from '../../services/authService';
 import { requestService } from '../../services/tripService';
 import { COLORS } from '../../constants/color';
 import RegisterButton from '../../components/RegisterButton';
+import LegalLinks from '../../components/LegalLinks';
 import useZaloId from '../../hooks/useZaloId';
 
 const fmtTime = (iso) =>
@@ -26,6 +27,9 @@ export default function RequesterDashboard() {
   const { openSnackbar } = useSnackbar();
   const user = authService.getCurrentUser();
   const zaloUserId = useZaloId();
+
+  // canRequest: cho đặt xe nếu cờ bật HOẶC đã khớp nhân viên
+  const canRequest = user?.allowUnmatchedRequests || !!user?.employee;
 
   const [selectedDate, setSelectedDate] = useState(toDateStr(new Date()));
   const [requests, setRequests] = useState([]);
@@ -67,12 +71,16 @@ export default function RequesterDashboard() {
         roleLabel="Nhân viên"
         userId={zaloUserId}
         userPhone={user?.phone}
-        userAvatar={user?.avatar}
+        userAvatar={user?.avatarUrl || user?.avatar}
+        userZaloAvatar={user?.zaloAvatar}
+        userInitials={user?.initials}
+        userEmployee={user?.employee}
         onCopyId={() => openSnackbar({ text: 'Đã copy ID!', type: 'success', duration: 1500 })}
       />
 
       <PullToRefresh onRefresh={loadRequests}>
       <Box style={{ padding: '12px 16px', paddingBottom: 80 }}>
+        <LegalLinks />
         <RegisterButton onDone={loadRequests} />
         {/* Date picker */}
         <Input
@@ -155,16 +163,18 @@ export default function RequesterDashboard() {
       </Box>
       </PullToRefresh>
 
-      {/* Floating add button */}
-      <Box style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '12px 16px', background: 'white', boxShadow: '0 -2px 12px rgba(0,0,0,0.1)' }}>
-        <Button
-          onClick={() => navigate('/requester/request')}
-          style={{ width: '100%', height: '50px', background: COLORS.PRIMARY, color: 'white', borderRadius: 12, fontSize: '16px', fontWeight: 700, }}
-          prefixIcon={<Icon icon="zi-plus" size={18} />}
-        >
-          Tạo yêu cầu xe mới
-        </Button>
-      </Box>
+      {/* Floating add button — ẩn khi allow_unmatched_requests=false và chưa khớp NV */}
+      {canRequest && (
+        <Box style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '12px 16px', background: 'white', boxShadow: '0 -2px 12px rgba(0,0,0,0.1)' }}>
+          <Button
+            onClick={() => navigate('/requester/request')}
+            style={{ width: '100%', height: '50px', background: COLORS.PRIMARY, color: 'white', borderRadius: 12, fontSize: '16px', fontWeight: 700 }}
+            prefixIcon={<Icon icon="zi-plus" size={18} />}
+          >
+            Tạo yêu cầu xe mới
+          </Button>
+        </Box>
+      )}
     </Page>
   );
 }

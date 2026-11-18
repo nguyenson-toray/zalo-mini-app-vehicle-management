@@ -4,7 +4,7 @@ import AppHeader from '../../components/AppHeader';
 import { chooseImage, openChat } from 'zmp-sdk/apis';
 import { compressImage, uploadImageToErpNext } from '../../utils/imageUtils';
 import { tripService } from '../../services/tripService';
-import { api } from '../../services/erpnextApi';
+import { authService } from '../../services/authService';
 import { VEHICLES } from '../../constants/vehicles';
 import { COLORS } from '../../constants/color';
 
@@ -12,6 +12,7 @@ export default function Checkout() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { openSnackbar } = useSnackbar();
+  const dispatcherZaloId = authService.getCurrentUser()?.dispatcherZaloId || null;
 
   const [trip, setTrip] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -25,10 +26,8 @@ export default function Checkout() {
   const [kmError, setKmError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [notifyDispatcher, setNotifyDispatcher] = useState(false);
-  const [dispatcherZaloId, setDispatcherZaloId] = useState(null);
 
   useEffect(() => { loadTrip(); }, [id]);
-  useEffect(() => { api.getDispatcherZaloId().then(id => setDispatcherZaloId(id)); }, []);
 
   const loadTrip = async () => {
     const data = await tripService.getTripById(id);

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Box, Button, Page, Spinner, Text, useNavigate } from 'zmp-ui';
-import { getUserInfo } from 'zmp-sdk/apis';
+import { getUserInfo, getAccessToken } from 'zmp-sdk/apis';
 import { authService } from '../services/authService';
 import { api } from '../services/erpnextApi';
 import { removeCache } from '../utils/cache';
@@ -8,8 +8,12 @@ import { COLORS } from '../constants/color';
 
 // ─── CONFIG ───────────────────────────────────────────────────────────────────
 
-let appVersion = 'v1.0.1';
+let appVersion = 'v1.1.0';
 let appName = 'QUẢN LÝ XE - TIQN';
+
+// TẠM TẮT sync_zalo_profile khi dev (rate limit 60/giờ/IP).
+// BẬT lại = true khi deploy production.
+const USE_SYNC_PROFILE = false;
 
 const rolePath = (role) =>
   role === 'requester' ? '/requester' : role === 'driver' ? '/driver' : '/dispatcher';
@@ -61,27 +65,34 @@ export default function HomePage() {
   const navigate = useNavigate();
   const [status, setStatus] = useState('loading'); // loading | error
   const [errorMsg, setErrorMsg] = useState('');
-  const [showWaiting, setShowWaiting] = useState(false);
-  const [blockedInfo, setBlockedInfo] = useState({ zId: '' });
+  const [countdown, setCountdown] = useState(0);  // đếm ngược rate limit (giây)
+  const [showWaiting, setShowWaiting] = useState(false);  // null response = disabled
+  const [showBlocked, setShowBlocked] = useState(false);  // blocked === true = NV đã nghỉ
+  const [blockedInfo, setBlockedInfo] = useState({ zId: '', message: '' });
 
   useEffect(() => {
     autoDetect();
   }, []);
 
+  // Đếm ngược rate limit
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const timer = setTimeout(() => setCountdown(c => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [countdown]);
+
   const autoDetect = async () => {
     setStatus('loading');
     setShowWaiting(false);
+    setShowBlocked(false);
     try {
       // 1. Lấy Zalo user ID — KHÔNG xin quyền (autoRequestPermission: false)
-      //    Tuân thủ chính sách Zalo: không hiện consent khi vừa vào app
       let zId = null;
-      let zName = '';
       let zIdByOA = null;
       let zAvatar = '';
       try {
         const { userInfo } = await withTimeout(getUserInfo({ autoRequestPermission: false }), 8000);
         zId = userInfo?.id;
-        zName = userInfo?.name || '';
         zIdByOA = userInfo?.idByOA || null;
         zAvatar = userInfo?.avatar || '';
       } catch (err) {
@@ -97,57 +108,105 @@ export default function HomePage() {
         return;
       }
 
-      // 2. Check TIQN Zalo Role Map trên server
+      // 2. Lấy user data từ server
       removeCache(`c_user_${zId}`);
-      let roleData = null;
-      try {
-        roleData = await withTimeout(api.getUserByZaloId(zId));
-      } catch (err) {
-        console.warn('[Login] getUserByZaloId failed:', err?.message || err);
+      let me = null;
+
+      if (USE_SYNC_PROFILE) {
+        // sync_zalo_profile — MỘT lần khi mở app (rate limit 30/giờ/zalo_user_id)
+        let accessToken = null;
+        try {
+          const tokenRes = await withTimeout(getAccessToken({}), 5000);
+          accessToken = tokenRes?.accessToken || tokenRes;
+        } catch (err) {
+          console.warn('[Login] getAccessToken failed:', err);
+        }
+
+        if (accessToken) {
+          try {
+            me = await withTimeout(api.syncZaloProfile(accessToken, zId), 10000);
+          } catch (err) {
+            console.warn('[Login] syncZaloProfile failed:', err?.message || err);
+          }
+        }
+
+        // Lỗi (429, network) → fallback sang getUserByZaloId
+        if (me?._error) {
+          const syncError = me;
+          console.warn('[Login] syncZaloProfile error, fallback:', syncError.error);
+          me = null;
+          try { me = await withTimeout(api.getUserByZaloId(zId)); } catch (_) {}
+          if (!me) {
+            if (syncError.rateLimited) {
+              setCountdown(syncError.retryAfter || 60);
+              setErrorMsg('Quá nhiều yêu cầu');
+            } else {
+              setErrorMsg(syncError.error || 'Không kết nối được server');
+            }
+            setStatus('error');
+            return;
+          }
+        }
+      } else {
+        // Flow cũ: getUserByZaloId (không rate limit)
+        // Người mới → tự tạo Role Map
+        try {
+          me = await withTimeout(api.getUserByZaloId(zId));
+        } catch (err) {
+          console.warn('[Login] getUserByZaloId failed:', err?.message || err);
+        }
+        if (!me) {
+          try { await withTimeout(api.createZaloRoleMap(zId, '')); } catch (_) {}
+          if (zIdByOA) {
+            try { await withTimeout(api.updateZaloRoleMap(zId, { id_by_oa: zIdByOA })); } catch (_) {}
+          }
+          removeCache(`c_user_${zId}`);
+          try { me = await withTimeout(api.getUserByZaloId(zId)); } catch (_) {}
+        }
       }
 
-      // 3. null = người mới hoặc bị chặn (disabled=true)
-      if (!roleData) {
-        // Tạo record mới (nếu chưa có) → mặc định role = requester
-        try { await withTimeout(api.createZaloRoleMap(zId, zName)); } catch (_) { /* có thể đã tồn tại */ }
-        // Cập nhật id_by_oa nếu có
-        if (zIdByOA) {
-          try { await withTimeout(api.updateZaloRoleMap(zId, { id_by_oa: zIdByOA })); } catch (_) { }
-        }
-        // Thử lấy lại — nếu vẫn null → bị chặn (disabled)
-        removeCache(`c_user_${zId}`);
-        let retryData = null;
-        try { retryData = await withTimeout(api.getUserByZaloId(zId)); } catch (_) {}
-        if (!retryData) {
-          setBlockedInfo({ zId });
-          setShowWaiting(true);
-          setStatus('done');
-          return;
-        }
-        roleData = retryData;
+      // 4. Xử lý response
+      //    null → disabled (chưa được cấp quyền)
+      if (!me) {
+        setBlockedInfo({ zId, message: '' });
+        setShowWaiting(true);
+        setStatus('done');
+        return;
       }
 
-      // 4. Login — KHÔNG xin phone/quyền gì ở đây
-      //    Phone sẽ được xin khi user bấm "Đăng ký sử dụng" trên dashboard
-      const role = roleData?.role || 'requester';
+      //    blocked === true → NV đã nghỉ
+      if (me.blocked === true) {
+        setBlockedInfo({ zId, message: me.message || 'Tài khoản không còn hiệu lực.' });
+        setShowBlocked(true);
+        setStatus('done');
+        return;
+      }
 
-      // Cập nhật id_by_oa nếu có (chỉ cần gọi 1 lần, không cần authorize)
-      if (zIdByOA && (roleData?.idByOa || roleData?.id_by_oa) !== zIdByOA) {
+      // 5. Login thành công — tạo session
+      const role = me.role || 'requester';
+
+      // Cập nhật id_by_oa nếu có (server chưa xử lý field này qua sync_zalo_profile)
+      if (zIdByOA && (me.idByOa || me.id_by_oa) !== zIdByOA) {
         try {
           await withTimeout(api.updateZaloRoleMap(zId, { id_by_oa: zIdByOA }));
           removeCache('c_role_map'); removeCache('c_dispatcher_id'); removeCache(`c_user_${zId}`);
         } catch (_) {}
       }
 
-      // 5. Tạo session
-      const chatId = zIdByOA || roleData?.idByOa || roleData?.id_by_oa || '';
-      const loginData = { ...roleData, role, display_name: roleData.displayName || roleData.display_name || zName, phone: roleData?.phone || '', id_by_oa: chatId, avatar: zAvatar };
+      const chatId = zIdByOA || me.idByOa || me.id_by_oa || '';
+      const loginData = {
+        ...me, role,
+        display_name: me.displayName || me.display_name || '',
+        phone: me.phone || '',
+        id_by_oa: chatId,
+        avatar: me.zaloAvatar || me.zalo_avatar || zAvatar || '',
+      };
       const result = authService.loginFromZaloRoleMap(loginData, zId);
       if (!result.success) return;
 
       authService.setZaloUserId(zId);
 
-      // 6. Vào dashboard theo role — không chặn bằng followOA
+      // 6. Vào dashboard theo role
       navigate(rolePath(result.user.role));
     } catch (err) {
       console.error('[Login] FATAL:', err);
@@ -181,10 +240,57 @@ export default function HomePage() {
         <Box style={{ padding: '20px 16px', display: 'flex', flexDirection: 'column', flex: 1 }}>
           <HeroBrand />
           <Box style={{ textAlign: 'center', padding: '20px 16px' }}>
-            <Text style={{ fontSize: 48, marginBottom: 16 }}>⚠️</Text>
-            <Text style={{ fontSize: 14, color: COLORS.TEXT_SECONDARY, marginBottom: 24 }}>
+            <Text style={{ fontSize: 48, marginBottom: 16 }}>{countdown > 0 ? '⏳' : '⚠️'}</Text>
+            <Text style={{ fontSize: 14, color: COLORS.TEXT_SECONDARY, marginBottom: countdown > 0 ? 8 : 24 }}>
               {errorMsg}
             </Text>
+            {countdown > 0 && (
+              <Text style={{ fontSize: 24, fontWeight: 700, color: COLORS.TEXT, marginBottom: 24 }}>
+                {Math.floor(countdown / 60).toString().padStart(2, '0')}:{(countdown % 60).toString().padStart(2, '0')}
+              </Text>
+            )}
+            <Button
+              onClick={() => { setCountdown(0); autoDetect(); }}
+              disabled={countdown > 0}
+              style={{
+                background: countdown > 0 ? COLORS.BORDER : COLORS.PRIMARY,
+                color: 'white', border: 'none',
+                borderRadius: 14, fontSize: 15, fontWeight: 700, width: '100%', height: 48,
+              }}
+            >
+              {countdown > 0 ? 'Vui lòng chờ...' : 'Thử lại'}
+            </Button>
+          </Box>
+          <VersionFooter />
+        </Box>
+      </Page>
+    );
+  }
+
+  // ── Blocked: NV đã nghỉ (blocked === true) ──
+  if (showBlocked) {
+    return (
+      <Page style={{ background: COLORS.BG_PAGE }}>
+        <Box style={{ padding: '20px 16px', display: 'flex', flexDirection: 'column', flex: 1 }}>
+          <HeroBrand />
+          <Box style={{ textAlign: 'center', padding: '20px 16px' }}>
+            <Text style={{ fontSize: 48, marginBottom: 16 }}>🚫</Text>
+            <Text bold style={{ fontSize: 16, color: COLORS.TEXT, marginBottom: 8 }}>
+              Tài khoản không còn hiệu lực
+            </Text>
+            <Text style={{ fontSize: 14, color: COLORS.TEXT_SECONDARY, marginBottom: 16, lineHeight: 1.5 }}>
+              {blockedInfo.message}
+            </Text>
+            {blockedInfo.zId && (
+              <Box style={{
+                background: COLORS.BG_LIGHT, borderRadius: 12, padding: '10px 14px',
+                marginBottom: 20, textAlign: 'left',
+              }}>
+                <Text style={{ fontSize: 13, color: COLORS.TEXT_MUTED }}>
+                  🆔 {blockedInfo.zId}
+                </Text>
+              </Box>
+            )}
             <Button
               onClick={autoDetect}
               style={{
@@ -201,7 +307,7 @@ export default function HomePage() {
     );
   }
 
-  // ── Blocked (disabled) ──
+  // ── Disabled (null = chưa được cấp quyền) ──
   if (showWaiting) {
     return (
       <Page style={{ background: COLORS.BG_PAGE }}>

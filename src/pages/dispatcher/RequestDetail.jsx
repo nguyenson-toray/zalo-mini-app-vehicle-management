@@ -92,8 +92,9 @@ export default function DispatcherRequestDetail() {
             <StatusBadge status={request.status} type="request" size="sm" />
           </Box>
           {[
-            ['Người yêu cầu', request.employeeName],
-            ['Mã NV', request.employeeId],
+            request.employeeId
+              ? ['Nhân viên', `${request.employeeId} — ${request.employeeName}`]
+              : ['Người yêu cầu', request.employeeName],
             ['Giờ khởi hành', request.requestTime ? new Date(request.requestTime).toLocaleString('vi-VN') : '—'],
             request.returnTime ? ['Dự kiến về', new Date(request.returnTime).toLocaleString('vi-VN')] : null,
             ['Từ', request.fromLocation],

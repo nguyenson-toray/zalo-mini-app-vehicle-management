@@ -13,6 +13,7 @@ import { SkeletonList } from '../../components/Skeleton';
 import EmptyState from '../../components/EmptyState';
 import PullToRefresh from '../../components/PullToRefresh';
 import RegisterButton from '../../components/RegisterButton';
+import LegalLinks from '../../components/LegalLinks';
 import useZaloId from '../../hooks/useZaloId';
 
 const { Tab } = Tabs;
@@ -189,7 +190,10 @@ export default function DispatcherDashboard() {
         roleLabel="Điều hành"
         userId={zaloUserId}
         userPhone={user?.phone}
-        userAvatar={user?.avatar}
+        userAvatar={user?.avatarUrl || user?.avatar}
+        userZaloAvatar={user?.zaloAvatar}
+        userInitials={user?.initials}
+        userEmployee={user?.employee}
         onCopyId={() => openSnackbar({ text: 'Đã copy ID!', type: 'success', duration: 1500 })}
       >
         <div className="header-date-input">
@@ -206,6 +210,7 @@ export default function DispatcherDashboard() {
         <Tab key="home" label="Trang chủ">
           <PullToRefresh onRefresh={() => loadData(selectedDate)}>
           <Box style={{ padding: '12px 16px', paddingBottom: 80 }}>
+            <LegalLinks />
             <RegisterButton onDone={() => loadData(selectedDate)} />
 
             {/* Warning banner */}

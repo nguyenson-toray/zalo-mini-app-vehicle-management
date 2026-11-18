@@ -10,6 +10,7 @@ const OA_ID = '540203620506122131';
 
 /**
  * "Đăng ký sử dụng" — chỉ hiện khi user chưa cấp phone.
+ * Dùng sync_zalo_profile để gửi phone_token (1 call thay vì 2).
  * Bên dưới có nút Follow OA (hiện khi chưa follow).
  */
 export default function RegisterButton({ onDone }) {
@@ -26,55 +27,59 @@ export default function RegisterButton({ onDone }) {
   const handleRegister = async () => {
     if (loading) return;
     setLoading(true);
-    const zaloUserId = user?.zaloUserId || authService.getZaloUserId();
-    let phone = '';
-    let updatedName = '';
+    const zaloUserId = user?.zaloUserId;
 
     try {
       // 1. Xin quyền tên + ảnh đại diện
       const { userInfo } = await getUserInfo({ autoRequestPermission: true });
-      updatedName = userInfo?.name || '';
-      const avatar = userInfo?.avatar || '';
       const idByOA = userInfo?.idByOA || '';
 
-      // 2. Xin quyền SĐT
+      // 2. Xin quyền SĐT → lấy phone_token
+      let phoneToken = null;
       try {
         await authorize({ scopes: ['scope.userPhonenumber'] });
         const phoneRes = await getPhoneNumber();
-        const phoneToken = phoneRes?.token || '';
-        if (phoneToken) {
-          const accessToken = await getAccessToken();
-          const decoded = await api.decodePhoneToken(phoneToken, accessToken, zaloUserId);
-          phone = decoded || '';
-        }
+        phoneToken = phoneRes?.token || null;
       } catch (_) { /* user từ chối — vẫn cho dùng app */ }
 
-      // 3. Cập nhật server
-      const updates = {};
-      if (updatedName) updates.display_name = updatedName;
-      if (phone) updates.phone = phone;
-      if (avatar) updates.avatar = avatar;
-      if (idByOA) updates.id_by_oa = idByOA;
-      if (Object.keys(updates).length > 0 && zaloUserId) {
+      // 3. Gọi sync_zalo_profile với phone_token (nếu có)
+      //    Server decode SĐT + khớp nhân viên + trả me object đầy đủ
+      const tokenRes = await getAccessToken({});
+      const accessToken = tokenRes?.accessToken || tokenRes;
+      const me = await api.syncZaloProfile(accessToken, zaloUserId, phoneToken);
+
+      // 4. Cập nhật id_by_oa (server chưa xử lý qua sync_zalo_profile)
+      if (idByOA && zaloUserId) {
         try {
-          await api.updateZaloRoleMap(zaloUserId, updates);
-          removeCache(`c_user_${zaloUserId}`);
+          await api.updateZaloRoleMap(zaloUserId, { id_by_oa: idByOA });
           removeCache('c_role_map');
+          removeCache('c_dispatcher_id');
         } catch (_) {}
       }
 
-      // 4. Cập nhật local session
-      const current = authService.getCurrentUser();
-      if (current) {
-        if (phone) current.phone = phone;
-        if (updatedName) current.name = updatedName;
-        if (avatar) current.avatar = avatar;
-        if (idByOA) current.idByOa = idByOA;
-        localStorage.setItem('vehicle_auth', JSON.stringify(current));
+      // 5. Cập nhật local session từ me
+      if (me && !me._error && !me.blocked) {
+        const current = authService.getCurrentUser();
+        if (current) {
+          if (me.phone) current.phone = me.phone;
+          if (me.employee) current.employee = me.employee;
+          if (me.employee_name || me.employeeName) current.employeeName = me.employee_name || me.employeeName;
+          if (me.employee_status || me.employeeStatus) current.employeeStatus = me.employee_status || me.employeeStatus;
+          // employeeId dùng mã NV mới
+          if (me.employee) current.employeeId = me.employee;
+          if (me.display_name || me.displayName) current.name = me.display_name || me.displayName || current.name;
+          if (me.zalo_avatar || me.zaloAvatar) current.avatar = me.zalo_avatar || me.zaloAvatar;
+          if (me.allow_unmatched_requests !== undefined) current.allowUnmatchedRequests = me.allow_unmatched_requests;
+          else if (me.allowUnmatchedRequests !== undefined) current.allowUnmatchedRequests = me.allowUnmatchedRequests;
+          if (idByOA) current.idByOa = idByOA;
+          localStorage.setItem('vehicle_mgmt_auth', JSON.stringify(current));
+        }
       }
 
+      removeCache(`c_user_${zaloUserId}`);
+
       openSnackbar({
-        text: phone ? 'Đăng ký thành công!' : 'Đã cập nhật thông tin!',
+        text: phoneToken ? 'Đăng ký thành công!' : 'Đã cập nhật thông tin!',
         type: 'success',
         duration: 2000,
       });
@@ -93,7 +98,7 @@ export default function RegisterButton({ onDone }) {
       const { userInfo } = await getUserInfo({ autoRequestPermission: false });
       const newIdByOA = userInfo?.idByOA || '';
       if (newIdByOA) {
-        const zaloUserId = user?.zaloUserId || authService.getZaloUserId();
+        const zaloUserId = user?.zaloUserId;
         if (zaloUserId) {
           try {
             await api.updateZaloRoleMap(zaloUserId, { id_by_oa: newIdByOA });
@@ -106,7 +111,7 @@ export default function RegisterButton({ onDone }) {
       const current = authService.getCurrentUser();
       if (current) {
         current.idByOa = newIdByOA || 'followed';
-        localStorage.setItem('vehicle_auth', JSON.stringify(current));
+        localStorage.setItem('vehicle_mgmt_auth', JSON.stringify(current));
       }
       openSnackbar({ text: 'Đã quan tâm OA!', type: 'success', duration: 2000 });
       onDone?.();

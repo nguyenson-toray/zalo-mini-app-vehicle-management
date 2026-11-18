@@ -202,8 +202,18 @@ const callMethod = async (method, params = {}, body = null, httpMethod = 'GET') 
     const json = await res.json();
 
     if (res.status === 429) {
-      const retryAfter = res.headers.get('Retry-After');
-      return { success: false, error: `Quá nhiều yêu cầu, vui lòng thử lại sau ${retryAfter || 60} giây` };
+      const retryAfter = parseInt(res.headers.get('Retry-After')) || 60;
+      return { success: false, error: `Quá nhiều yêu cầu`, rateLimited: true, retryAfter };
+    }
+
+    if (res.status === 403) {
+      // NV bị chặn giữa phiên: create_request / get_my_requests trả 403
+      let blockedMsg = '';
+      try {
+        const serverMsgs = json._server_messages ? JSON.parse(json._server_messages) : [];
+        blockedMsg = serverMsgs.map(m => { try { return JSON.parse(m).message; } catch { return m; } }).join(' ');
+      } catch { blockedMsg = json.exception || json.message || ''; }
+      return { success: false, error: blockedMsg || 'Không có quyền truy cập', blocked: true, message: blockedMsg };
     }
 
     if (!res.ok) {
@@ -365,7 +375,7 @@ export const api = {
     try {
       const res = await callMethod('decode_phone_token', {}, {
         phone_token: phoneToken,
-        access_token: typeof accessToken === 'string' ? accessToken : accessToken?.token || accessToken,
+        access_token: typeof accessToken === 'string' ? accessToken : accessToken?.accessToken || accessToken?.token || accessToken,
         ...(zaloUserId ? { zalo_user_id: zaloUserId } : {}),
       }, 'POST');
       if (res.success && res.data?.phone_local) return res.data.phone_local;
@@ -441,6 +451,28 @@ export const api = {
       console.warn('getDriverZaloId error:', err);
       return null;
     }
+  }),
+
+  // 🆕 sync_zalo_profile — đăng nhập bản mới (17/11/2026)
+  // Trả: object user (like getUserByZaloId) | { blocked: true, reason, message } | null
+  // Không cache — gọi 1 lần khi mở app, rate limit 30/giờ/zalo_user_id
+  syncZaloProfile: async (accessToken, zaloUserId, phoneToken) => {
+    const body = {
+      access_token: typeof accessToken === 'string' ? accessToken : accessToken?.accessToken || accessToken?.token || accessToken,
+      zalo_user_id: zaloUserId,
+    };
+    if (phoneToken) body.phone_token = phoneToken;
+    const res = await callMethod('sync_zalo_profile', {}, body, 'POST');
+    if (!res.success) return { _error: true, ...res };
+    // res.data có thể là null (disabled), { blocked: true, ... }, hoặc object user đầy đủ
+    return res.data;
+  },
+
+  // 🆕 get_config — link Chính sách / Điều khoản (17/11/2026)
+  // Trả: { legal: { privacy_policy_url, terms_url, version } }
+  getConfig: () => withCache('c_app_config', HOUR, async () => {
+    const res = await callMethod('get_config');
+    return res.success ? res.data : null;
   }),
 
 };
