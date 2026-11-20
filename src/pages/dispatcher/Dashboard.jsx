@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Box, Button, Input, Modal, Page, Tabs, Text, useNavigate, useSnackbar } from 'zmp-ui';
+import { Box, Button, Input, Modal, Page, Sheet, Tabs, Text, useNavigate, useSnackbar } from 'zmp-ui';
 import { tripService, requestService, vehicleService } from '../../services/tripService';
 import { authService } from '../../services/authService';
 
@@ -55,6 +55,8 @@ export default function DispatcherDashboard() {
   const [selectedReqs, setSelectedReqs] = useState([]);
   const [rejectModal, setRejectModal] = useState({ open: false, requestId: null });
   const [rejectReason, setRejectReason] = useState('');
+  const [assignSheet, setAssignSheet] = useState(false);
+  const [confirmAssign, setConfirmAssign] = useState(null); // trip object to confirm
 
 
   // ---- Effects ----
@@ -127,6 +129,30 @@ export default function DispatcherDashboard() {
     if (result.success) {
       openSnackbar({ text: 'Đã từ chối yêu cầu', type: 'success', duration: 2000 });
       setRejectModal({ open: false, requestId: null });
+      loadData(selectedDate);
+    }
+  };
+
+  // Chuyến chưa chạy, có thể gom yêu cầu vào
+  const assignableTrips = todayTrips.filter(t => t.status === 'scheduled' || t.status === 'confirmed');
+
+  const handlePickTrip = (trip) => {
+    setAssignSheet(false);
+    setConfirmAssign(trip);
+  };
+
+  const handleConfirmAssign = async () => {
+    if (!confirmAssign) return;
+    const tripId = confirmAssign.id || confirmAssign.name;
+    setConfirmAssign(null);
+    let allOk = true;
+    for (const reqId of selectedReqs) {
+      const res = await requestService.assignRequestToTrip(reqId, tripId);
+      if (!res.success) { allOk = false; openSnackbar({ text: res.error || 'Lỗi gom chuyến', type: 'error', duration: 2500 }); break; }
+    }
+    if (allOk) {
+      openSnackbar({ text: `Đã gom ${selectedReqs.length} yêu cầu vào chuyến`, type: 'success', duration: 2000 });
+      setSelectedReqs([]);
       loadData(selectedDate);
     }
   };
@@ -370,24 +396,31 @@ export default function DispatcherDashboard() {
           {selectedReqs.length > 0 && (
             <Box style={{
               position: 'fixed', bottom: 0, left: 0, right: 0,
-              background: 'white', padding: '12px 16px',
+              background: 'white', padding: '10px 16px',
               boxShadow: COLORS.SHADOW_BOTTOM, zIndex: 99,
-              display: 'flex', alignItems: 'center', gap: 10,
             }}>
-              <Box style={{ flex: 1 }}>
+              <Box style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                 <Text bold style={{ fontSize: 14, color: COLORS.TEXT }}>Đã chọn {selectedReqs.length} yêu cầu</Text>
+                <Text onClick={() => setSelectedReqs([])}
+                  style={{ fontSize: 13, color: COLORS.TEXT_MUTED, cursor: 'pointer' }}>
+                  Bỏ chọn
+                </Text>
               </Box>
-              <Button onClick={() => setSelectedReqs([])}
-                style={{ background: COLORS.BG_PAGE, color: COLORS.TEXT_SECONDARY, border: 'none', borderRadius: 8, fontSize: 13, padding: '8px 14px' }}>
-                Bỏ chọn
-              </Button>
-              <Button onClick={() => {
-                const selectedData = pendingRequests.filter(r => selectedReqs.includes(r.name || r.id));
-                navigate('/dispatcher/trip/create', { state: { requestIds: selectedReqs, requests: selectedData } });
-              }}
-                style={{ background: COLORS.PRIMARY, color: 'white', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 600, padding: '8px 14px' }}>
-                {selectedReqs.length > 1 ? '🚗 Ghép chuyến' : '🚗 Tạo chuyến'}
-              </Button>
+              <Box style={{ display: 'flex', gap: 8 }}>
+                {assignableTrips.length > 0 && (
+                  <Button onClick={() => setAssignSheet(true)}
+                    style={{ flex: 1, height: 42, background: COLORS.SUCCESS, color: 'white', border: 'none', borderRadius: 10, fontSize: 13, fontWeight: 600 }}>
+                    📋 Gom chuyến
+                  </Button>
+                )}
+                <Button onClick={() => {
+                  const selectedData = pendingRequests.filter(r => selectedReqs.includes(r.name || r.id));
+                  navigate('/dispatcher/trip/create', { state: { requestIds: selectedReqs, requests: selectedData } });
+                }}
+                  style={{ flex: 1, height: 42, background: COLORS.PRIMARY, color: 'white', border: 'none', borderRadius: 10, fontSize: 13, fontWeight: 600 }}>
+                  {selectedReqs.length > 1 ? '🚗 Ghép chuyến mới' : '🚗 Tạo chuyến'}
+                </Button>
+              </Box>
             </Box>
           )}
         </Tab>
@@ -431,6 +464,95 @@ export default function DispatcherDashboard() {
             }}
           />
         </Box>
+      </Modal>
+
+      {/* Assign to existing trip Sheet */}
+      <Sheet
+        visible={assignSheet}
+        onClose={() => setAssignSheet(false)}
+        title="Gom vào chuyến có sẵn"
+        height={500}
+        swipeToClose
+      >
+        <Box style={{ padding: '0 16px 8px' }}>
+          {/* Yêu cầu đang chọn */}
+          <Text style={{ fontSize: 12, color: COLORS.TEXT_MUTED, marginBottom: 6 }}>Yêu cầu đã chọn ({selectedReqs.length})</Text>
+          {pendingRequests.filter(r => selectedReqs.includes(r.name || r.id)).map(req => (
+            <Box key={req.id} style={{ background: COLORS.BG_PRIMARY, borderRadius: 8, padding: '6px 10px', marginBottom: 4 }}>
+              <Text style={{ fontSize: 13, color: COLORS.TEXT }}>
+                👤 {req.employeeName || '?'} — {req.fromLocation} → {req.toLocation}
+              </Text>
+            </Box>
+          ))}
+          <Box style={{ borderBottom: `1px solid ${COLORS.BORDER}`, margin: '10px 0' }} />
+          <Text bold style={{ fontSize: 14, color: COLORS.TEXT, marginBottom: 8 }}>Chọn chuyến để gom</Text>
+        </Box>
+        {assignableTrips.length === 0 ? (
+          <Box style={{ textAlign: 'center', padding: '24px 0' }}>
+            <Text style={{ color: COLORS.TEXT_SECONDARY, fontSize: 14 }}>Không có chuyến nào đang chờ chạy</Text>
+          </Box>
+        ) : (
+          <Box style={{ padding: '0 16px' }}>
+            {assignableTrips.map(trip => {
+              const pax = Array.isArray(trip.passengers) ? trip.passengers : [];
+              return (
+                <Box
+                  key={trip.id}
+                  onClick={() => handlePickTrip(trip)}
+                  style={{
+                    background: 'white', borderRadius: 12, padding: '12px',
+                    marginBottom: 8, border: `1px solid ${COLORS.BORDER}`, cursor: 'pointer',
+                  }}
+                >
+                  <Box style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <Text bold style={{ fontSize: 14, color: COLORS.TEXT }}>
+                      ⏰ {trip.departTime || '—'} • {trip.vehicleName || trip.vehicle || '?'} {trip.licensePlate ? `• ${trip.licensePlate}` : ''}
+                    </Text>
+                    <Text style={{ fontSize: 18, color: COLORS.PRIMARY }}>›</Text>
+                  </Box>
+                  <Text style={{ fontSize: 13, color: COLORS.TEXT_SECONDARY, marginBottom: 2 }}>
+                    📍 {trip.fromLocation || '?'} → {trip.toLocation || '?'}
+                  </Text>
+                  {trip.purpose && (
+                    <Text style={{ fontSize: 12, color: COLORS.TEXT_MUTED }}>📝 {trip.purpose}</Text>
+                  )}
+                  {pax.length > 0 && (
+                    <Text style={{ fontSize: 12, color: COLORS.TEXT_MUTED, marginTop: 2 }}>
+                      👥 {pax.map(p => p.passengerName || p.passenger_name || '?').join(', ')}
+                    </Text>
+                  )}
+                </Box>
+              );
+            })}
+          </Box>
+        )}
+      </Sheet>
+
+      {/* Confirm assign Modal */}
+      <Modal
+        visible={!!confirmAssign}
+        title="Xác nhận gom chuyến"
+        onClose={() => setConfirmAssign(null)}
+        actions={[
+          { text: 'Hủy', close: true },
+          { text: '✅ Xác nhận gom', highLight: true, onClick: handleConfirmAssign },
+        ]}
+      >
+        {confirmAssign && (
+          <Box style={{ padding: '0 4px' }}>
+            <Text style={{ fontSize: 13, color: COLORS.TEXT_SECONDARY, marginBottom: 8 }}>
+              Gom <strong>{selectedReqs.length}</strong> yêu cầu vào chuyến:
+            </Text>
+            <Box style={{ background: COLORS.BG_PRIMARY, borderRadius: 10, padding: '10px 12px' }}>
+              <Text bold style={{ fontSize: 14, color: COLORS.TEXT }}>
+                ⏰ {confirmAssign.departTime || '—'} • {confirmAssign.vehicleName || confirmAssign.vehicle || '?'}
+              </Text>
+              <Text style={{ fontSize: 13, color: COLORS.TEXT_SECONDARY }}>
+                📍 {confirmAssign.fromLocation || '?'} → {confirmAssign.toLocation || '?'}
+              </Text>
+            </Box>
+          </Box>
+        )}
       </Modal>
     </Page>
   );
