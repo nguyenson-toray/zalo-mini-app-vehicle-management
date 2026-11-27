@@ -145,7 +145,7 @@ const TripCard = ({
             <ChatButton
               targetUserId={trip.driverZaloIdByOa}
               variant="button"
-              message={`Đã xếp chuyến ${trip.departTime || ''} | ${trip.fromLocation || ''} → ${trip.toLocation || ''}`}
+              message={`Chuyến ${trip.departTime || ''} ${trip.fromLocation || ''} → ${trip.toLocation || ''}`}
             />
           )}
         </Box>

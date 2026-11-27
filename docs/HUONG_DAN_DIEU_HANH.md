@@ -66,6 +66,7 @@ Dùng khi có yêu cầu từ nhân viên. Có thể chọn 1 hoặc nhiều yê
 5. Bấm **"Xếp xe & Duyệt"**
 
 > Sau khi tạo chuyến, yêu cầu tự chuyển sang trạng thái **"Đã xếp xe"**.
+> Nếu chuyến có tài xế, popup **nhắn tin cho tài xế** hiện lên (xem mục **Nhắn tin cho tài xế** bên dưới).
 
 ---
 
@@ -85,6 +86,7 @@ Dùng khi đã có chuyến chờ chạy và muốn thêm hành khách vào chuy
 6. Hộp thoại **xác nhận** hiện lên — kiểm tra thông tin chuyến, bấm **"✅ Xác nhận gom"**
 
 > Yêu cầu được gom sẽ chuyển sang **"Đã xếp xe"**, hành khách được thêm vào chuyến.
+> Nếu chuyến có tài xế, popup **nhắn tin cho tài xế** hiện lên để thông báo có hành khách thêm.
 
 ---
 
@@ -101,6 +103,26 @@ Dùng khi đã có chuyến chờ chạy và muốn thêm hành khách vào chuy
 - **Gợi ý ghép**: yêu cầu cùng điểm đi + điểm đến + giờ gần nhau (trong 30 phút) sẽ hiện nhãn **"Có thể gom"** — tiện để nhận biết nhanh.
 - **Bỏ chọn**: bấm **"Bỏ chọn"** trên thanh thao tác, hoặc bấm lại vào yêu cầu đã chọn.
 - **Kéo xuống để làm mới** (pull to refresh) trên tab Trang chủ.
+
+---
+
+## Nhắn tin cho tài xế
+
+Có 2 cách nhắn tin cho tài xế:
+
+### Popup tự động sau tạo/gom chuyến
+
+Sau khi **tạo chuyến**, **sửa chuyến**, hoặc **gom yêu cầu** thành công (nếu chuyến có tài xế):
+
+1. Popup hiện **người nhận** (tên tài xế) và **nội dung tin nhắn** soạn sẵn
+2. Bộ đếm ngược **6 giây** — sau 6 giây tự mở cửa sổ chat Zalo
+3. Hoặc bấm **"Nhắn tin ngay"** để mở chat ngay lập tức
+
+> Popup không thể bỏ qua — đảm bảo tài xế luôn nhận được thông tin chuyến kịp thời.
+
+### Nút chat trên thẻ chuyến
+
+Trên mỗi thẻ chuyến trong danh sách, nếu tài xế đã liên kết Zalo, hiện nút **💬** bên cạnh trạng thái. Bấm để mở chat Zalo trực tiếp với tài xế của chuyến đó.
 
 ---
 

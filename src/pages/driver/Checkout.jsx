@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Box, Button, Checkbox, Input, Page, Spinner, Text, useNavigate, useParams, useSnackbar } from 'zmp-ui';
+import { useState, useEffect, useRef } from 'react';
+import { Box, Button, Input, Modal, Page, Spinner, Text, useNavigate, useParams, useSnackbar } from 'zmp-ui';
 import AppHeader from '../../components/AppHeader';
 import { chooseImage, openChat } from 'zmp-sdk/apis';
 import { compressImage, uploadImageToErpNext } from '../../utils/imageUtils';
@@ -12,7 +12,9 @@ export default function Checkout() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { openSnackbar } = useSnackbar();
-  const dispatcherZaloId = authService.getCurrentUser()?.dispatcherZaloId || null;
+  const currentUser = authService.getCurrentUser();
+  const dispatcherZaloId = currentUser?.dispatcherZaloId || null;
+  const dispatcherName = currentUser?.dispatcherName || 'Điều hành';
 
   const [trip, setTrip] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -25,7 +27,33 @@ export default function Checkout() {
   const [notes, setNotes] = useState('');
   const [kmError, setKmError] = useState('');
   const [submitError, setSubmitError] = useState('');
-  const [notifyDispatcher, setNotifyDispatcher] = useState(false);
+  const [notifyModal, setNotifyModal] = useState(null);
+  const [countdown, setCountdown] = useState(0);
+  const notifyDone = useRef(false);
+
+  const handleNotify = async () => {
+    if (!notifyModal || notifyDone.current) return;
+    notifyDone.current = true;
+    try { await openChat({ type: 'user', id: String(notifyModal.targetId), message: notifyModal.message }); } catch (_) {}
+    setNotifyModal(null);
+    navigate('/driver');
+  };
+
+  useEffect(() => {
+    if (!notifyModal) { setCountdown(0); notifyDone.current = false; return; }
+    setCountdown(6);
+    const timer = setInterval(() => {
+      setCountdown(c => {
+        if (c <= 1) { clearInterval(timer); return 0; }
+        return c - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [!!notifyModal]);
+
+  useEffect(() => {
+    if (notifyModal && countdown === 0 && !notifyDone.current) handleNotify();
+  }, [countdown]);
 
   useEffect(() => { loadTrip(); }, [id]);
 
@@ -76,14 +104,15 @@ export default function Checkout() {
     });
     setSubmitting(false);
     if (result.success) {
-      if (notifyDispatcher && dispatcherZaloId) {
+      openSnackbar({ text: '🏁 Hoàn thành chuyến!', type: 'success', duration: 2000 });
+      if (dispatcherZaloId) {
         const vehicle = VEHICLES.find(v => v.id === trip.vehicleId);
         const totalKmMsg = trip.kmStart ? `, tổng ${(kmEndNum - trip.kmStart).toLocaleString('vi-VN')} km` : '';
-        const msg = `Xin chào, tôi đã hoàn thành chuyến ${trip.tripName || (trip.fromLocation + ' → ' + trip.toLocation)}, xe ${vehicle?.name || ''} ${vehicle?.plate || ''}${totalKmMsg}.`;
-        try { await openChat({ type: 'user', id: String(dispatcherZaloId), message: msg }); } catch (_) {}
+        const msg = `Hoàn thành chuyến ${trip.fromLocation} → ${trip.toLocation}\nXe: ${vehicle?.name || ''} ${vehicle?.plate || ''}${totalKmMsg}`;
+        setNotifyModal({ recipient: dispatcherName, message: msg, targetId: dispatcherZaloId });
+      } else {
+        setTimeout(() => navigate('/driver'), 1500);
       }
-      openSnackbar({ text: '🏁 Hoàn thành chuyến!', type: 'success', duration: 1500 });
-      setTimeout(() => navigate('/driver'), 1000);
     } else {
       setSubmitError(result.error || 'Có lỗi xảy ra');
     }
@@ -204,16 +233,6 @@ export default function Checkout() {
           />
         </Box>
 
-        {/* Notify dispatcher checkbox */}
-        <Box style={{ background: 'white', borderRadius: 14, padding: '10px 14px', boxShadow: COLORS.SHADOW_CARD }}>
-          <Checkbox
-            value="notify"
-            checked={notifyDispatcher}
-            onChange={e => setNotifyDispatcher(e.target.checked)}
-            label="📩 Nhắn tin cho điều hành đã hoàn thành chuyến"
-          />
-        </Box>
-
         {submitError && (
           <Box style={{ background: COLORS.BG_ERROR, borderRadius: 10, padding: '10px 14px' }}>
             <Text style={{ fontSize: 13, color: COLORS.ERROR }}>❌ {submitError}</Text>
@@ -240,6 +259,33 @@ export default function Checkout() {
         </Button>
       </Box>
 
+      {/* Nhắn tin cho điều hành */}
+      <Modal
+        visible={!!notifyModal}
+        title="📩 Nhắn tin cho điều hành"
+        onClose={() => {}}
+        actions={[
+          {
+            text: countdown > 0 ? `💬 Nhắn tin ngay (${countdown}s)` : '💬 Đang mở chat...',
+            highLight: true,
+            close: false,
+            onClick: handleNotify,
+          },
+        ]}
+      >
+        {notifyModal && (
+          <Box style={{ padding: '0 4px' }}>
+            <Text style={{ fontSize: 13, color: COLORS.TEXT_SECONDARY, marginBottom: 6 }}>
+              Người nhận: <strong>{notifyModal.recipient}</strong>
+            </Text>
+            <Box style={{ background: COLORS.BG_PAGE, borderRadius: 10, padding: '10px 12px' }}>
+              <Text style={{ fontSize: 13, color: COLORS.TEXT, whiteSpace: 'pre-line' }}>
+                {notifyModal.message}
+              </Text>
+            </Box>
+          </Box>
+        )}
+      </Modal>
     </Page>
   );
 }

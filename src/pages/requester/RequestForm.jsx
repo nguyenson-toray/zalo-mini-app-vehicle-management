@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Box, Button, Checkbox, Input, Page, Spinner, Text, useNavigate, useParams, useSnackbar } from 'zmp-ui';
+import { useState, useEffect, useRef } from 'react';
+import { Box, Button, Input, Modal, Page, Spinner, Text, useNavigate, useParams, useSnackbar } from 'zmp-ui';
 import { openChat } from 'zmp-sdk/apis';
 import AppHeader from '../../components/AppHeader';
 import { authService } from '../../services/authService';
@@ -39,10 +39,35 @@ export default function RequestForm() {
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState({});
-  const [showSuccess, setShowSuccess] = useState(false);
-  // dispatcher_zalo_id từ sync_zalo_profile — null thì ẩn nút chat
   const dispatcherZaloId = user?.dispatcherZaloId || null;
-  const [notifyDispatcher, setNotifyDispatcher] = useState(false);
+  const dispatcherName = user?.dispatcherName || 'Điều hành';
+  const [notifyModal, setNotifyModal] = useState(null); // { recipient, message, targetId }
+  const [countdown, setCountdown] = useState(0);
+  const notifyDone = useRef(false);
+
+  const handleNotify = async () => {
+    if (!notifyModal || notifyDone.current) return;
+    notifyDone.current = true;
+    try { await openChat({ type: 'user', id: String(notifyModal.targetId), message: notifyModal.message }); } catch (_) {}
+    setNotifyModal(null);
+    navigate('/requester');
+  };
+
+  useEffect(() => {
+    if (!notifyModal) { setCountdown(0); notifyDone.current = false; return; }
+    setCountdown(6);
+    const timer = setInterval(() => {
+      setCountdown(c => {
+        if (c <= 1) { clearInterval(timer); return 0; }
+        return c - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [!!notifyModal]);
+
+  useEffect(() => {
+    if (notifyModal && countdown === 0 && !notifyDone.current) handleNotify();
+  }, [countdown]);
 
   useEffect(() => {
     if (!user) { navigate('/'); return; }
@@ -88,7 +113,7 @@ export default function RequestForm() {
     return e;
   };
 
-  const chatMessage = `Xin chào, tôi là ${user?.name || ''} vừa gửi yêu cầu xe:\n- Ngày: ${form.departDate} lúc ${form.departTime}\n- Từ: ${form.fromLocation} → ${form.toLocation}\n- Mục đích: ${form.purpose}\nNhờ điều hành xếp xe giúp. Cảm ơn!`;
+  const chatMessage = `Yêu cầu xe ${form.departDate} ${form.departTime}\n${form.fromLocation} → ${form.toLocation}\nMục đích: ${form.purpose}`;
 
   const handleSubmit = async () => {
     const e = validate();
@@ -121,10 +146,12 @@ export default function RequestForm() {
         openSnackbar({ text: '✅ Đã cập nhật yêu cầu', type: 'success', duration: 3000 });
         navigate(`/requester/request/${id}`);
       } else {
-        if (notifyDispatcher && dispatcherZaloId) {
-          try { await openChat({ type: 'user', id: String(dispatcherZaloId), message: chatMessage }); } catch (_) { }
+        openSnackbar({ text: '✅ Gửi yêu cầu thành công!', type: 'success', duration: 2000 });
+        if (dispatcherZaloId) {
+          setNotifyModal({ recipient: dispatcherName, message: chatMessage, targetId: dispatcherZaloId });
+        } else {
+          setTimeout(() => navigate('/requester'), 1500);
         }
-        setShowSuccess(true);
       }
     } else if (result.blocked) {
       // NV bị chặn giữa phiên (403) → quay về trang chính để hiện màn blocked
@@ -134,30 +161,6 @@ export default function RequestForm() {
       openSnackbar({ text: result.error || 'Có lỗi xảy ra', type: 'error', duration: 3000 });
     }
   };
-
-  if (showSuccess) return (
-    <Page>
-      <AppHeader gradient={COLORS.HEADER_GRADIENT} title="Gửi yêu cầu xe" onBack={() => navigate('/requester')} />
-      <Box style={{ padding: '60px 24px', textAlign: 'center' }}>
-        <Text style={{ fontSize: 56, marginBottom: 16 }}>✅</Text>
-        <Text bold style={{ fontSize: 20, color: '#141415', marginBottom: 8 }}>
-          Gửi yêu cầu thành công!
-        </Text>
-        <Text style={{ fontSize: 14, color: '#767A7F', marginBottom: 32 }}>
-          Chờ điều hành xếp xe cho bạn
-        </Text>
-        <Button
-          onClick={() => navigate('/requester')}
-          style={{
-            width: '100%', height: 50, background: COLORS.PRIMARY, color: 'white',
-            borderRadius: 12, fontSize: 16, fontWeight: 700,
-          }}
-        >
-          Về trang chủ
-        </Button>
-      </Box>
-    </Page>
-  );
 
   if (loading) return (
     <Page>
@@ -323,16 +326,6 @@ export default function RequestForm() {
             />
           </Box>
 
-          {!isEdit && (
-            <Box style={{ marginTop: 12, background: 'white', borderRadius: 12, padding: '10px 14px', border: '1px solid #e0e0e0' }}>
-              <Checkbox
-                value="notify"
-                checked={notifyDispatcher}
-                onChange={e => setNotifyDispatcher(e.target.checked)}
-                label="📩 Nhắn tin cho điều hành đã yêu cầu xe"
-              />
-            </Box>
-          )}
         </Box>
         <Box style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '12px 16px', background: 'white', boxShadow: '0 -2px 12px rgba(0,0,0,0.1)' }}>
           <Button
@@ -348,6 +341,33 @@ export default function RequestForm() {
         </Box>
       </Box>
 
+      {/* Nhắn tin cho điều hành */}
+      <Modal
+        visible={!!notifyModal}
+        title="📩 Nhắn tin cho điều hành"
+        onClose={() => {}}
+        actions={[
+          {
+            text: countdown > 0 ? `💬 Nhắn tin ngay (${countdown}s)` : '💬 Đang mở chat...',
+            highLight: true,
+            close: false,
+            onClick: handleNotify,
+          },
+        ]}
+      >
+        {notifyModal && (
+          <Box style={{ padding: '0 4px' }}>
+            <Text style={{ fontSize: 13, color: COLORS.TEXT_SECONDARY, marginBottom: 6 }}>
+              Người nhận: <strong>{notifyModal.recipient}</strong>
+            </Text>
+            <Box style={{ background: '#F0F2F5', borderRadius: 10, padding: '10px 12px' }}>
+              <Text style={{ fontSize: 13, color: '#333', whiteSpace: 'pre-line' }}>
+                {notifyModal.message}
+              </Text>
+            </Box>
+          </Box>
+        )}
+      </Modal>
     </Page>
   );
 }

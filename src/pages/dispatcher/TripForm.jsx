@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
-import { Box, Button, Input, Page, Select, Spinner, Text, useLocation, useNavigate, useParams, useSnackbar } from 'zmp-ui';
+import { useState, useEffect, useRef } from 'react';
+import { Box, Button, Input, Modal, Page, Select, Spinner, Text, useLocation, useNavigate, useParams, useSnackbar } from 'zmp-ui';
+import { openChat } from 'zmp-sdk/apis';
 
 const { Option } = Select;
 import AppHeader from '../../components/AppHeader';
@@ -59,6 +60,33 @@ export default function TripForm() {
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState({});
+  const [notifyModal, setNotifyModal] = useState(null);
+  const [countdown, setCountdown] = useState(0);
+  const notifyDone = useRef(false);
+
+  const handleNotify = async () => {
+    if (!notifyModal || notifyDone.current) return;
+    notifyDone.current = true;
+    try { await openChat({ type: 'user', id: String(notifyModal.targetId), message: notifyModal.message }); } catch (_) {}
+    setNotifyModal(null);
+    navigate('/dispatcher');
+  };
+
+  useEffect(() => {
+    if (!notifyModal) { setCountdown(0); notifyDone.current = false; return; }
+    setCountdown(6);
+    const timer = setInterval(() => {
+      setCountdown(c => {
+        if (c <= 1) { clearInterval(timer); return 0; }
+        return c - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [!!notifyModal]);
+
+  useEffect(() => {
+    if (notifyModal && countdown === 0 && !notifyDone.current) handleNotify();
+  }, [countdown]);
 
   useEffect(() => {
     loadMeta();
@@ -222,7 +250,15 @@ export default function TripForm() {
     setSubmitting(false);
     if (result.success) {
       openSnackbar({ text: isEdit ? 'Đã cập nhật chuyến' : 'Đã tạo chuyến & duyệt yêu cầu', type: 'success', duration: 2000 });
-      navigate('/dispatcher');
+      const trip = result.data || {};
+      const driverOaId = trip.driverZaloIdByOa || trip.driver_zalo_id_by_oa;
+      const driverName = trip.driverName || trip.driver_name || 'Tài xế';
+      if (driverOaId) {
+        const msg = `Chuyến ${form.departTime} ${form.date}\n${form.fromLocation} → ${form.toLocation}${passengers.length > 0 ? `\nHK: ${passengers.map(p => p.passengerName).join(', ')}` : ''}`;
+        setNotifyModal({ recipient: driverName, message: msg, targetId: driverOaId });
+      } else {
+        setTimeout(() => navigate('/dispatcher'), 1500);
+      }
     } else {
       openSnackbar({ text: result.error || 'Có lỗi xảy ra', type: 'error', duration: 3000 });
     }
@@ -396,6 +432,33 @@ export default function TripForm() {
         </Box>
       </Box>
 
+      {/* Nhắn tin cho tài xế */}
+      <Modal
+        visible={!!notifyModal}
+        title="📩 Nhắn tin cho tài xế"
+        onClose={() => {}}
+        actions={[
+          {
+            text: countdown > 0 ? `💬 Nhắn tin ngay (${countdown}s)` : '💬 Đang mở chat...',
+            highLight: true,
+            close: false,
+            onClick: handleNotify,
+          },
+        ]}
+      >
+        {notifyModal && (
+          <Box style={{ padding: '0 4px' }}>
+            <Text style={{ fontSize: 13, color: COLORS.TEXT_SECONDARY, marginBottom: 6 }}>
+              Người nhận: <strong>{notifyModal.recipient}</strong>
+            </Text>
+            <Box style={{ background: COLORS.BG_PAGE, borderRadius: 10, padding: '10px 12px' }}>
+              <Text style={{ fontSize: 13, color: COLORS.TEXT, whiteSpace: 'pre-line' }}>
+                {notifyModal.message}
+              </Text>
+            </Box>
+          </Box>
+        )}
+      </Modal>
     </Page>
   );
 }

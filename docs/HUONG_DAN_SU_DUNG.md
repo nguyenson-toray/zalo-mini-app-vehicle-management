@@ -34,7 +34,8 @@ Lần đầu mở app, bạn cần **chia sẻ số điện thoại** để hệ
    - **Số người đi kèm**
    - **Ghi chú** (không bắt buộc)
 3. Bấm **"Gửi yêu cầu"**
-4. Chờ điều hành xếp xe
+4. Popup nhắn tin cho điều hành hiện lên (xem mục **Nhắn tin cho điều hành**)
+5. Sau khi nhắn tin, app tự về trang chủ
 
 > Nếu hệ thống đã nhận diện bạn, **tên** và **mã nhân viên** được điền sẵn, không cần gõ lại.
 
@@ -60,21 +61,25 @@ Lần đầu mở app, bạn cần **chia sẻ số điện thoại** để hệ
 ### Bắt đầu chuyến
 
 1. Trên màn hình chính, tìm chuyến có trạng thái **Chờ chạy**
-2. Bấm **"Bắt đầu"**
+2. Bấm **"🚀 Bắt đầu chuyến"**
 3. Nhập **số KM đầu** trên đồng hồ (bắt buộc)
 4. Chụp ảnh công tơ mét (không bắt buộc)
 5. Bấm **"Xác nhận bắt đầu"**
+6. Popup nhắn tin cho điều hành hiện lên (xem mục **Nhắn tin cho điều hành**)
+7. Sau khi nhắn tin, app tự về trang chủ
 
 > Nếu chuyến trước cùng xe đã hoàn thành, số KM được điền sẵn.
 
 ### Kết thúc chuyến
 
 1. Tìm chuyến đang có trạng thái **Đang chạy**
-2. Bấm **"Kết thúc"**
+2. Bấm **"🏁 Kết thúc chuyến"**
 3. Nhập **số KM cuối** (phải lớn hơn KM đầu)
 4. Chụp ảnh công tơ mét (không bắt buộc)
 5. Nhập chi phí phát sinh nếu có
 6. Bấm **"Hoàn thành chuyến"**
+7. Popup nhắn tin cho điều hành hiện lên (xem mục **Nhắn tin cho điều hành**)
+8. Sau khi nhắn tin, app tự về trang chủ
 
 ### Trạng thái chuyến
 
@@ -91,8 +96,14 @@ Lần đầu mở app, bạn cần **chia sẻ số điện thoại** để hệ
 
 ## Nhắn tin cho điều hành
 
-- Nếu có nút **"Chat với điều hành"**, bấm để mở tin nhắn Zalo với người điều hành
-- Nút này chỉ hiện khi công ty đã cấu hình người điều hành
+Sau khi thao tác thành công (gửi yêu cầu, bắt đầu chuyến, kết thúc chuyến), app tự hiện **popup nhắn tin** cho điều hành:
+
+1. Popup hiện **người nhận** và **nội dung tin nhắn** soạn sẵn
+2. Bộ đếm ngược **6 giây** — sau 6 giây tự mở cửa sổ chat Zalo
+3. Hoặc bấm **"Nhắn tin ngay"** để mở chat ngay lập tức
+4. Sau khi mở chat, quay lại Mini App sẽ tự về **trang chủ**
+
+> Popup không thể bỏ qua — đảm bảo điều hành luôn nhận được thông tin kịp thời.
 
 ---
 

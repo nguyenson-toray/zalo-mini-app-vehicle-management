@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Box, Button, Input, Modal, Page, Sheet, Tabs, Text, useNavigate, useSnackbar } from 'zmp-ui';
+import { openChat } from 'zmp-sdk/apis';
 import { tripService, requestService, vehicleService } from '../../services/tripService';
 import { authService } from '../../services/authService';
 
@@ -57,7 +58,32 @@ export default function DispatcherDashboard() {
   const [rejectReason, setRejectReason] = useState('');
   const [assignSheet, setAssignSheet] = useState(false);
   const [confirmAssign, setConfirmAssign] = useState(null); // trip object to confirm
+  const [notifyModal, setNotifyModal] = useState(null);
+  const [countdown, setCountdown] = useState(0);
+  const notifyDone = useRef(false);
 
+  const handleNotifyDriver = async () => {
+    if (!notifyModal || notifyDone.current) return;
+    notifyDone.current = true;
+    try { await openChat({ type: 'user', id: String(notifyModal.targetId), message: notifyModal.message }); } catch (_) {}
+    setNotifyModal(null);
+  };
+
+  useEffect(() => {
+    if (!notifyModal) { setCountdown(0); notifyDone.current = false; return; }
+    setCountdown(6);
+    const timer = setInterval(() => {
+      setCountdown(c => {
+        if (c <= 1) { clearInterval(timer); return 0; }
+        return c - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [!!notifyModal]);
+
+  useEffect(() => {
+    if (notifyModal && countdown === 0 && !notifyDone.current) handleNotifyDriver();
+  }, [countdown]);
 
   // ---- Effects ----
   useEffect(() => {
@@ -144,14 +170,24 @@ export default function DispatcherDashboard() {
   const handleConfirmAssign = async () => {
     if (!confirmAssign) return;
     const tripId = confirmAssign.id || confirmAssign.name;
+    const tripSnapshot = { ...confirmAssign }; // lưu trước khi clear
+    const reqSnapshot = [...selectedReqs];
     setConfirmAssign(null);
     let allOk = true;
-    for (const reqId of selectedReqs) {
+    for (const reqId of reqSnapshot) {
       const res = await requestService.assignRequestToTrip(reqId, tripId);
       if (!res.success) { allOk = false; openSnackbar({ text: res.error || 'Lỗi gom chuyến', type: 'error', duration: 2500 }); break; }
     }
     if (allOk) {
-      openSnackbar({ text: `Đã gom ${selectedReqs.length} yêu cầu vào chuyến`, type: 'success', duration: 2000 });
+      openSnackbar({ text: `Đã gom ${reqSnapshot.length} yêu cầu vào chuyến`, type: 'success', duration: 2000 });
+      const driverOaId = tripSnapshot.driverZaloIdByOa || tripSnapshot.driver_zalo_id_by_oa;
+      if (driverOaId) {
+        const reqNames = pendingRequests
+          .filter(r => reqSnapshot.includes(r.name || r.id))
+          .map(r => r.employeeName || '?').filter(Boolean).join(', ');
+        const msg = `Gom thêm vào chuyến ${tripSnapshot.departTime || ''}\n${tripSnapshot.fromLocation || ''} → ${tripSnapshot.toLocation || ''}\nHK thêm: ${reqNames || '?'}`;
+        setNotifyModal({ recipient: tripSnapshot.driverName || 'Tài xế', message: msg, targetId: driverOaId });
+      }
       setSelectedReqs([]);
       loadData(selectedDate);
     }
@@ -549,6 +585,34 @@ export default function DispatcherDashboard() {
               </Text>
               <Text style={{ fontSize: 13, color: COLORS.TEXT_SECONDARY }}>
                 📍 {confirmAssign.fromLocation || '?'} → {confirmAssign.toLocation || '?'}
+              </Text>
+            </Box>
+          </Box>
+        )}
+      </Modal>
+
+      {/* Nhắn tin cho tài xế sau gom chuyến */}
+      <Modal
+        visible={!!notifyModal}
+        title="📩 Nhắn tin cho tài xế"
+        onClose={() => {}}
+        actions={[
+          {
+            text: countdown > 0 ? `💬 Nhắn tin ngay (${countdown}s)` : '💬 Đang mở chat...',
+            highLight: true,
+            close: false,
+            onClick: handleNotifyDriver,
+          },
+        ]}
+      >
+        {notifyModal && (
+          <Box style={{ padding: '0 4px' }}>
+            <Text style={{ fontSize: 13, color: COLORS.TEXT_SECONDARY, marginBottom: 6 }}>
+              Người nhận: <strong>{notifyModal.recipient}</strong>
+            </Text>
+            <Box style={{ background: COLORS.BG_PAGE, borderRadius: 10, padding: '10px 12px' }}>
+              <Text style={{ fontSize: 13, color: COLORS.TEXT, whiteSpace: 'pre-line' }}>
+                {notifyModal.message}
               </Text>
             </Box>
           </Box>
