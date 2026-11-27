@@ -116,8 +116,9 @@ export default function Checkin() {
     if (result.success) {
       openSnackbar({ text: '✅ Đã bắt đầu chuyến!', type: 'success', duration: 2000 });
       if (dispatcherZaloId) {
-        const vehicle = VEHICLES.find(v => v.id === trip.vehicleId);
-        const msg = `Bắt đầu chuyến ${trip.departTime || ''} ${trip.fromLocation} → ${trip.toLocation}\nXe: ${vehicle?.name || ''} ${vehicle?.plate || ''}`;
+        const vName = trip.vehicleName || '';
+        const vPlate = trip.licensePlate || '';
+        const msg = `Bắt đầu chuyến ${trip.departTime || ''} ${trip.fromLocation} → ${trip.toLocation}\nXe: ${vName}${vPlate ? ' ' + vPlate : ''}`;
         setNotifyModal({ recipient: dispatcherName, message: msg, targetId: dispatcherZaloId });
       } else {
         setTimeout(() => navigate('/driver'), 1500);

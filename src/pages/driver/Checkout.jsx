@@ -106,9 +106,10 @@ export default function Checkout() {
     if (result.success) {
       openSnackbar({ text: '🏁 Hoàn thành chuyến!', type: 'success', duration: 2000 });
       if (dispatcherZaloId) {
-        const vehicle = VEHICLES.find(v => v.id === trip.vehicleId);
+        const vName = trip.vehicleName || '';
+        const vPlate = trip.licensePlate || '';
         const totalKmMsg = trip.kmStart ? `, tổng ${(kmEndNum - trip.kmStart).toLocaleString('vi-VN')} km` : '';
-        const msg = `Hoàn thành chuyến ${trip.fromLocation} → ${trip.toLocation}\nXe: ${vehicle?.name || ''} ${vehicle?.plate || ''}${totalKmMsg}`;
+        const msg = `Hoàn thành chuyến ${trip.fromLocation} → ${trip.toLocation}\nXe: ${vName}${vPlate ? ' ' + vPlate : ''}${totalKmMsg}`;
         setNotifyModal({ recipient: dispatcherName, message: msg, targetId: dispatcherZaloId });
       } else {
         setTimeout(() => navigate('/driver'), 1500);
